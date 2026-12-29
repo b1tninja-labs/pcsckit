@@ -19,7 +19,10 @@ Building on Debian needs `libpcsclite-dev`. Not published to crates.io. Minimum 
 
     cargo test
 
-The card tests are ignored by default and need a PC/SC service, a reader and a card:
+The card tests are ignored by default and need a PC/SC service, a reader and a card. CI runs them on Linux with
+`.github/card-tests.sh`: `pcscd`, vsmartcard's `vpcd` reader and, as the card, `crates/pcsckit/examples/vpcd_card.rs`,
+which answers only what those tests send. The script needs root and no `pcscd` already running (Debian: `pcscd`,
+`vsmartcard-vpcd`, `libpcsclite-dev`). With a card of your own:
 
     PCSCKIT_READER="Virtual PCD 00 00" cargo test -p pcsckit --test card -- --ignored --test-threads=1
 

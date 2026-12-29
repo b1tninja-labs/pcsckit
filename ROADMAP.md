@@ -1,8 +1,8 @@
 # pcsckit ROADMAP
 
 `[ok]` is tested and the test was seen to fail; `[unread]` is built but not confirmed; `[open]` is not built. The card
-tests are ignored by default and were run on 2026-12-29 against `pcsc-lite` with vsmartcard's `vpcd` reader and
-cardkit's `piv-applet` as the card. The `winscard` tests were run on 2026-12-29 against `WinSCard` on Windows 11,
+tests are ignored by default and were run on 2026-12-29 against `pcsc-lite` with vsmartcard's `vpcd` reader, with
+cardkit's `piv-applet` as the card and again with the stand-in card of `examples/vpcd_card.rs`. The `winscard` tests were run on 2026-12-29 against `WinSCard` on Windows 11,
 with no card connected.
 
 | Status | Obligation | Anchor | Test |
@@ -36,4 +36,4 @@ with no card connected.
 | [open] | Not declared, as `rdpkit` asks for none: the card type database, device instance ids, the selection dialogs, `SCardCancelTransaction` | `winscard.h` | none |
 | [open] | Wide-character (`W`) names on Windows: names cross in the system's ANSI code page | `winscard.h` | none |
 | [open] | macOS: its header has not been read | none | none |
-| [open] | CI runs the card tests; it only builds them | none | none |
+| [unread] | CI runs the card tests against the stand-in card: `.github/card-tests.sh` passed in a local Debian 13 container, and failed there on a broken card; the CI job itself has not run | none | the `card` job |
