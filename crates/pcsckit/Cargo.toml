@@ -1,0 +1,16 @@
+[package]
+name = "pcsckit"
+description = "The system PC/SC service (WinSCard, pcsc-lite) with no third-party code"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+readme = "../../README.md"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# The system calls, with the workspace's only unsafe code.
+pcsckit-sys = { path = "../pcsckit-sys" }

@@ -1,0 +1,18 @@
+[package]
+name = "pcsckit-sys"
+description = "The system PC/SC functions (WinSCard, pcsc-lite) pcsckit calls, with the unsafe FFI isolated here"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints.rust]
+# Not the workspace table: calling the system library is unsafe FFI. It is denied and allowed only on
+# the one `ffi` module; every other crate here forbids it.
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
