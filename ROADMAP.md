@@ -2,7 +2,8 @@
 
 `[ok]` is tested and the test was seen to fail; `[unread]` is built but not confirmed; `[open]` is not built. The card
 tests are ignored by default and were run on 2026-12-29 against `pcsc-lite` with vsmartcard's `vpcd` reader and
-cardkit's `piv-applet` as the card.
+cardkit's `piv-applet` as the card. The `winscard` tests were run on 2026-12-29 against `WinSCard` on Windows 11,
+with no card connected.
 
 | Status | Obligation | Anchor | Test |
 |---|---|---|---|
@@ -14,6 +15,21 @@ cardkit's `piv-applet` as the card.
 | [unread] | Keypad PIN entry: the `PIN_VERIFY` bytes are checked only against the field table | PC/SC Part 10 §2.5.2 | pin_pad unit tests; no keypad reader used |
 | [open] | Card tests against a physical reader and `WinSCard` | none | none |
 | [open] | PIN change on the keypad and the other Part 10 features | PC/SC Part 10 §2.3 | none |
-| [open] | The raw calls `rdpkit` smart card redirection needs: status change, reconnect, attributes | PC/SC Part 5 §3.2 | none |
+| [ok] | A status change reports the card and its ATR, and times out when nothing changes | PC/SC Part 5 §3.2.4.2 | context::a_status_change_reports_the_card_and_then_times_out |
+| [ok] | `cancel` ends a wait another thread is in | PC/SC Part 5 §3.2.4.2 | context::cancel_ends_a_wait_in_another_thread |
+| [ok] | `reconnect` recovers a connection whose card another one reset | PC/SC Part 5 §3.2.5.2 | context::reconnect_recovers_a_connection_another_one_reset |
+| [ok] | Status and the ATR attribute agree with the Answer-to-Reset | PC/SC Part 5 §3.2.5.2 | context::status_and_attributes_agree_with_the_answer_to_reset |
+| [ok] | A transaction begun by hand holds until ended | PC/SC Part 5 §3.2.5.2 | context::a_transaction_begun_by_hand_holds_until_ended |
+| [ok] | A command crosses with the caller's protocol structures | PC/SC Part 5 §3.2.5.2 | context::a_command_crosses_with_the_callers_protocol_structures, ffi unit test |
+| [ok] | Reader groups are listed | PC/SC Part 5 §3.2.2.2 | context::a_context_is_valid_and_lists_its_groups |
+| [ok] | The calls `pcsc-lite` lacks return `UNSUPPORTED_FEATURE` | `pcsclite.h` | context::the_calls_pcsc_lite_lacks_say_so |
+| [ok] | `WinSCard`'s cache returns a fresh entry and says when one is missing or stale | `winscard.h` | winscard::the_cache_gives_back_what_was_written_while_it_is_fresh |
+| [ok] | `WinSCard` card search and reader properties refuse unknown names | PC/SC Part 5 §3.2.4.2 | winscard::a_card_name_nobody_introduced_is_unknown, winscard::a_reader_that_is_not_there_has_no_device_or_icon |
+| [unread] | A direct connection and `control`: `vpcd` has no control codes to answer | PC/SC Part 10 §2.2 | context::a_direct_connection_controls_the_reader |
+| [unread] | On `WinSCard`: status, reconnect, attributes, `SCardState`, transmit count, receive structures | `winscard.h` | need a card |
+| [unread] | Reader and group management: declared, never run (needs rights and changes the system) | PC/SC Part 5 §3.2.2.2 | none |
+| [unread] | `set_attribute`: no reader here has a writable attribute | PC/SC Part 5 §3.2.5.2 | none |
+| [open] | Not declared, as `rdpkit` asks for none: the card type database, device instance ids, the selection dialogs, `SCardCancelTransaction` | `winscard.h` | none |
+| [open] | Wide-character (`W`) names on Windows: names cross in the system's ANSI code page | `winscard.h` | none |
 | [open] | macOS: its header has not been read | none | none |
 | [open] | CI runs the card tests; it only builds them | none | none |

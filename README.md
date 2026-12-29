@@ -1,9 +1,14 @@
 # pcsckit
 
 The system PC/SC service (`WinSCard` on Windows, `pcsc-lite` on Linux) from Rust, with no third-party code: list
-readers, connect, send command APDUs, hold transactions, read the Answer-to-Reset and have a reader with a keypad take
-a PIN. The system calls are declared in `pcsckit-sys`, the only crate with `unsafe`. macOS is not supported: its header
-has not been read.
+readers, wait for cards, connect, send command APDUs, hold transactions, read status and attributes, and have a reader
+with a keypad take a PIN. `Card` is enough to talk to a card; `Context` has the calls about readers, including what a
+program relaying another's PC/SC calls needs. The system calls are declared in `pcsckit-sys`, the only crate with
+`unsafe`. macOS is not supported: its header has not been read.
+
+`pcsc-lite` lacks reader and group management, card search, the smart card cache, `SCardState` and the reader property
+calls; there they return `Error::UNSUPPORTED_FEATURE`. Control codes, the raw protocol bit, card states and that error
+code have different numbers on the two systems. On Windows, reader names are in the system's ANSI code page.
 
 It carries bytes and does not interpret them. [cardkit](https://github.com/b1tninja-labs/cardkit)'s `apdu-exchange`
 implements its `Transmit` trait over this crate behind its `pcsc` feature, which adds chaining and GET RESPONSE.
@@ -18,4 +23,6 @@ The card tests are ignored by default and need a PC/SC service, a reader and a c
 
     PCSCKIT_READER="Virtual PCD 00 00" cargo test -p pcsckit --test card -- --ignored --test-threads=1
 
-`PCSCKIT_TEST_PIN` adds the test that verifies a PIN; set it only for a test card.
+`PCSCKIT_TEST_PIN` adds the test that verifies a PIN; set it only for a test card. The `context` tests take the same
+variable and are written for `pcsc-lite` with `vpcd`. On Windows, `cargo test -p pcsckit --test winscard -- --ignored`
+needs no card.

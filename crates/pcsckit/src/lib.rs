@@ -1,8 +1,14 @@
 //! The system PC/SC service: `WinSCard` on Windows, `pcsc-lite` on Linux.
 //!
-//! List readers, connect to a card, send it command APDUs, hold a transaction and have a reader
-//! with a keypad take a PIN. It carries bytes and does not interpret them. The system calls are in
-//! the `pcsckit-sys` crate; nothing here is `unsafe`.
+//! List readers, wait for cards, connect to one, send it command APDUs, hold a transaction and
+//! have a reader with a keypad take a PIN. [`Card`] is enough to talk to a card; [`Context`] has
+//! the calls about readers, and what a program relaying another's PC/SC calls needs. It carries
+//! bytes and does not interpret them. The system calls are in the `pcsckit-sys` crate; nothing
+//! here is `unsafe`.
+//!
+//! Numbers that go to the system or come from it (control codes, protocols, states, status codes)
+//! are the system's own, and `pcsc-lite`'s are not always `WinSCard`'s. See [`ProtocolMask`],
+//! [`Status::state`], [`control_code`] and [`Error::UNSUPPORTED_FEATURE`].
 //!
 //! ```no_run
 //! use pcsckit::{Card, list_readers};
@@ -18,11 +24,17 @@
 //! # }
 //! ```
 
+mod buffer;
 mod card;
+mod context;
 mod error;
 mod names;
 mod pin_pad;
+mod types;
 
-pub use card::{Card, Disposition, Protocols, ShareMode, Transaction, list_readers};
+pub use card::{Card, Transaction};
+pub use context::{Context, list_readers, wait_for_service};
 pub use error::Error;
+pub use pcsckit_sys::{AtrMask, ReaderState, control_code};
 pub use pin_pad::PinEntry;
+pub use types::{CardState, Disposition, Pci, ProtocolMask, Protocols, Scope, ShareMode, Status};

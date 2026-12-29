@@ -1,8 +1,9 @@
-//! The only `unsafe` in the workspace is in this module. Each block passes pointers that come from a live reference
-//! or slice, with the length taken from that same slice.
+//! The calls both systems have. The only `unsafe` in the workspace is in this module and `windows`. Each block passes
+//! pointers that come from a live reference or slice, with the length taken from that same slice.
 #![allow(unsafe_code)]
 
 use std::ffi::{CStr, c_char, c_void};
+use std::marker::PhantomData;
 use std::ptr;
 
 /// `LONG`, `DWORD` and the handle types: 32-bit values and pointer-sized handles on Windows, C
@@ -27,7 +28,145 @@ mod types {
 }
 
 pub use types::Handle;
-use types::{Dword, Long};
+pub(crate) use types::{Dword, Long};
+
+/// The room for an Answer-to-Reset in a reader state: `rgbAtr[36]` in `winscard.h`,
+/// `MAX_ATR_SIZE` (33) in `pcsclite.h`.
+pub const STATE_ATR_SIZE: usize = if cfg!(windows) { 36 } else { 33 };
+
+/// `ERROR_INSUFFICIENT_BUFFER`'s PC/SC twin, `SCARD_E_INSUFFICIENT_BUFFER`.
+const INSUFFICIENT_BUFFER: u32 = 0x8010_0008;
+
+/// `SCARD_E_INVALID_PARAMETER`.
+pub(crate) const INVALID_PARAMETER: u32 = 0x8010_0004;
+
+/// `SCARD_READERSTATE` (`SCARD_READERSTATEA`): one reader in a status change or card search.
+///
+/// The fields are private so that the name stays the live, NUL-terminated string it was made from.
+#[repr(C)]
+pub struct ReaderState<'a> {
+    name: *const c_char,
+    user_data: *mut c_void,
+    current: Dword,
+    event: Dword,
+    atr_length: Dword,
+    atr: [u8; STATE_ATR_SIZE],
+    borrowed: PhantomData<&'a CStr>,
+}
+
+impl<'a> ReaderState<'a> {
+    /// `SCARD_STATE_UNAWARE`: the caller does not know the state.
+    pub const UNAWARE: u32 = 0;
+    /// `SCARD_STATE_IGNORE`.
+    pub const IGNORE: u32 = 0x0001;
+    /// `SCARD_STATE_CHANGED`.
+    pub const CHANGED: u32 = 0x0002;
+    /// `SCARD_STATE_UNKNOWN`: no such reader.
+    pub const UNKNOWN: u32 = 0x0004;
+    /// `SCARD_STATE_UNAVAILABLE`.
+    pub const UNAVAILABLE: u32 = 0x0008;
+    /// `SCARD_STATE_EMPTY`: no card.
+    pub const EMPTY: u32 = 0x0010;
+    /// `SCARD_STATE_PRESENT`: a card.
+    pub const PRESENT: u32 = 0x0020;
+    /// `SCARD_STATE_ATRMATCH`.
+    pub const ATRMATCH: u32 = 0x0040;
+    /// `SCARD_STATE_EXCLUSIVE`.
+    pub const EXCLUSIVE: u32 = 0x0080;
+    /// `SCARD_STATE_INUSE`.
+    pub const INUSE: u32 = 0x0100;
+    /// `SCARD_STATE_MUTE`.
+    pub const MUTE: u32 = 0x0200;
+    /// `SCARD_STATE_UNPOWERED`.
+    pub const UNPOWERED: u32 = 0x0400;
+
+    /// A reader named `name` whose state the caller believes to be `current`. The bits above the
+    /// low sixteen count the card's insertions and removals.
+    #[must_use]
+    pub fn new(name: &'a CStr, current: u32) -> Self {
+        Self {
+            name: name.as_ptr(),
+            user_data: ptr::null_mut(),
+            current: Dword::from(current),
+            event: 0,
+            atr_length: 0,
+            atr: [0; STATE_ATR_SIZE],
+            borrowed: PhantomData,
+        }
+    }
+
+    /// The reader's name.
+    #[must_use]
+    pub fn name(&self) -> &'a CStr {
+        // SAFETY: `name` came from the `&'a CStr` given to `new` and nothing writes it: the service
+        // is given the name as input only.
+        unsafe { CStr::from_ptr(self.name) }
+    }
+
+    /// `dwCurrentState`.
+    #[must_use]
+    pub fn current_state(&self) -> u32 {
+        narrow(self.current)
+    }
+
+    /// Sets `dwCurrentState` for the next call.
+    pub fn set_current_state(&mut self, state: u32) {
+        self.current = Dword::from(state);
+    }
+
+    /// `dwEventState`: the state the service last reported.
+    #[must_use]
+    pub fn event_state(&self) -> u32 {
+        narrow(self.event)
+    }
+
+    /// Sets `dwEventState`, which a caller relaying another program's structure passes in.
+    pub fn set_event_state(&mut self, state: u32) {
+        self.event = Dword::from(state);
+    }
+
+    /// The Answer-to-Reset, `cbAtr` octets of `rgbAtr`.
+    #[must_use]
+    pub fn atr(&self) -> &[u8] {
+        let length = usize::try_from(self.atr_length).unwrap_or(usize::MAX);
+        &self.atr[..length.min(STATE_ATR_SIZE)]
+    }
+
+    /// Sets the Answer-to-Reset; octets past [`STATE_ATR_SIZE`] are dropped.
+    pub fn set_atr(&mut self, atr: &[u8]) {
+        let count = atr.len().min(STATE_ATR_SIZE);
+        self.atr = [0; STATE_ATR_SIZE];
+        self.atr[..count].copy_from_slice(&atr[..count]);
+        self.atr_length = length(count);
+    }
+}
+
+/// `SCARD_ATRMASK` of `winscard.h`: an ATR and the bits of it that must match.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct AtrMask {
+    length: Dword,
+    atr: [u8; 36],
+    mask: [u8; 36],
+}
+
+impl AtrMask {
+    /// `None` when `atr` and `mask` differ in length or exceed 36 octets.
+    #[must_use]
+    pub fn new(atr: &[u8], mask: &[u8]) -> Option<Self> {
+        if atr.len() != mask.len() || atr.len() > 36 {
+            return None;
+        }
+        let mut entry = Self {
+            length: length(atr.len()),
+            atr: [0; 36],
+            mask: [0; 36],
+        };
+        entry.atr[..atr.len()].copy_from_slice(atr);
+        entry.mask[..mask.len()].copy_from_slice(mask);
+        Some(entry)
+    }
+}
 
 /// `SCARD_IO_REQUEST`: two `DWORD`s.
 #[repr(C)]
@@ -56,6 +195,18 @@ system! {
     fn establish = "SCardEstablishContext" / "SCardEstablishContext"
         (scope: Dword, first: *const c_void, second: *const c_void, context: *mut Handle);
     fn release = "SCardReleaseContext" / "SCardReleaseContext" (context: Handle);
+    fn valid = "SCardIsValidContext" / "SCardIsValidContext" (context: Handle);
+    fn stop = "SCardCancel" / "SCardCancel" (context: Handle);
+    fn groups = "SCardListReaderGroupsA" / "SCardListReaderGroups"
+        (context: Handle, names: *mut c_char, length: *mut Dword);
+    fn status_change = "SCardGetStatusChangeA" / "SCardGetStatusChange"
+        (context: Handle, timeout: Dword, states: *mut ReaderState<'_>, count: Dword);
+    fn reopen = "SCardReconnect" / "SCardReconnect"
+        (card: Handle, share: Dword, protocols: Dword, initialization: Dword, active: *mut Dword);
+    fn attribute = "SCardGetAttrib" / "SCardGetAttrib"
+        (card: Handle, id: Dword, value: *mut u8, length: *mut Dword);
+    fn change_attribute = "SCardSetAttrib" / "SCardSetAttrib"
+        (card: Handle, id: Dword, value: *const u8, length: Dword);
     fn readers = "SCardListReadersA" / "SCardListReaders"
         (context: Handle, groups: *const c_char, names: *mut c_char, length: *mut Dword);
     fn open = "SCardConnectA" / "SCardConnect"
@@ -114,7 +265,7 @@ pub fn control(card: Handle, code_: u32, send: &[u8], receive: &mut [u8]) -> Res
 
 /// The status code as the 32-bit value the headers write it as.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn code(status: Long) -> Result<(), u32> {
+pub(crate) fn code(status: Long) -> Result<(), u32> {
     match status as u32 {
         0 => Ok(()),
         other => Err(other),
@@ -122,19 +273,54 @@ fn code(status: Long) -> Result<(), u32> {
 }
 
 /// A slice length as a `DWORD`; a longer slice is offered as the largest `DWORD`.
-fn length(bytes: usize) -> Dword {
+pub(crate) fn length(bytes: usize) -> Dword {
     Dword::try_from(bytes).unwrap_or(Dword::MAX)
 }
 
-/// `SCardEstablishContext` in user scope (`SCARD_SCOPE_USER`, 0).
+/// A `DWORD` the service wrote, which holds a 32-bit quantity on every system.
+#[allow(clippy::unnecessary_cast, clippy::cast_possible_truncation)]
+pub(crate) fn narrow(value: Dword) -> u32 {
+    value as u32
+}
+
+/// A length the service wrote, never more than the buffer it was given.
+pub(crate) fn written(length: Dword, capacity: usize) -> usize {
+    usize::try_from(length).unwrap_or(usize::MAX).min(capacity)
+}
+
+/// The pointer and length of an optional output buffer: null and zero ask for the length needed.
+pub(crate) fn output<T>(buffer: Option<&mut [u8]>) -> (*mut T, Dword) {
+    match buffer {
+        Some(buffer) => (buffer.as_mut_ptr().cast::<T>(), length(buffer.len())),
+        None => (ptr::null_mut(), 0),
+    }
+}
+
+/// A PC/SC "multi-string" must end in two NULs, or the service reads past it.
+pub(crate) fn multi_string(list: &[u8]) -> Result<*const c_char, u32> {
+    if list.ends_with(&[0, 0]) {
+        Ok(list.as_ptr().cast())
+    } else {
+        Err(INVALID_PARAMETER)
+    }
+}
+
+/// `SCardEstablishContext` with `scope` (`SCARD_SCOPE_USER` 0, `TERMINAL` 1, `SYSTEM` 2).
 ///
 /// # Errors
 ///
 /// The service's status code.
-pub fn establish_context() -> Result<Handle, u32> {
+pub fn establish_context(scope: u32) -> Result<Handle, u32> {
     let mut context = 0;
     // SAFETY: the two reserved pointers are null and `context` is a live local.
-    code(unsafe { establish(0, ptr::null(), ptr::null(), &raw mut context) })?;
+    code(unsafe {
+        establish(
+            Dword::from(scope),
+            ptr::null(),
+            ptr::null(),
+            &raw mut context,
+        )
+    })?;
     Ok(context)
 }
 
@@ -148,20 +334,76 @@ pub fn release_context(context: Handle) -> Result<(), u32> {
     code(unsafe { release(context) })
 }
 
-/// `SCardListReaders` for every group. With `names` of `None` returns the length needed; otherwise
-/// fills `names` with NUL-terminated names ending in an empty one, and returns the length written.
+/// `SCardIsValidContext`.
 ///
 /// # Errors
 ///
 /// The service's status code.
-pub fn list_readers(context: Handle, names: Option<&mut [u8]>) -> Result<usize, u32> {
-    let (pointer, mut size) = match names {
-        Some(names) => (names.as_mut_ptr().cast::<c_char>(), length(names.len())),
-        None => (ptr::null_mut(), 0),
-    };
+pub fn is_valid_context(context: Handle) -> Result<(), u32> {
+    // SAFETY: passes a handle by value.
+    code(unsafe { valid(context) })
+}
+
+/// `SCardCancel`: ends the blocking calls outstanding on `context`.
+///
+/// # Errors
+///
+/// The service's status code.
+pub fn cancel(context: Handle) -> Result<(), u32> {
+    // SAFETY: passes a handle by value.
+    code(unsafe { stop(context) })
+}
+
+/// `SCardListReaderGroups`, with the buffer convention of [`list_readers`].
+///
+/// # Errors
+///
+/// The service's status code.
+pub fn list_reader_groups(context: Handle, names: Option<&mut [u8]>) -> Result<usize, u32> {
+    let (pointer, mut size) = output::<c_char>(names);
     // SAFETY: `pointer` is null, asking for the size, or points at `size` writable bytes.
-    code(unsafe { readers(context, ptr::null(), pointer, &raw mut size) })?;
+    code(unsafe { groups(context, pointer, &raw mut size) })?;
     Ok(usize::try_from(size).unwrap_or(usize::MAX))
+}
+
+/// `SCardListReaders` for `wanted` groups, a multi-string, or every group when `None`. With
+/// `names` of `None` returns the length needed; otherwise fills `names` with NUL-terminated names
+/// ending in an empty one, and returns the length written.
+///
+/// # Errors
+///
+/// The service's status code, or `SCARD_E_INVALID_PARAMETER` when `wanted` does not end in two
+/// NULs.
+pub fn list_readers(
+    context: Handle,
+    wanted: Option<&[u8]>,
+    names: Option<&mut [u8]>,
+) -> Result<usize, u32> {
+    let wanted = match wanted {
+        Some(list) => multi_string(list)?,
+        None => ptr::null(),
+    };
+    let (pointer, mut size) = output::<c_char>(names);
+    // SAFETY: `wanted` is null or ends in two NULs; `pointer` is null or points at `size` writable
+    // bytes.
+    code(unsafe { readers(context, wanted, pointer, &raw mut size) })?;
+    Ok(usize::try_from(size).unwrap_or(usize::MAX))
+}
+
+/// `SCardGetStatusChange`: waits up to `timeout` milliseconds (`0xFFFF_FFFF` is for ever) until a
+/// reader's state differs from its `current_state`.
+///
+/// # Errors
+///
+/// The service's status code, among them `SCARD_E_TIMEOUT` and `SCARD_E_CANCELLED`.
+pub fn get_status_change(
+    context: Handle,
+    timeout: u32,
+    states: &mut [ReaderState<'_>],
+) -> Result<(), u32> {
+    let count = length(states.len());
+    // SAFETY: `states` holds `count` structures of the C layout, each naming a live string.
+    code(unsafe { status_change(context, Dword::from(timeout), states.as_mut_ptr(), count) })
 }
 
 /// `SCardConnect`. Returns the card handle and the active protocol.
@@ -202,6 +444,31 @@ pub fn disconnect(card: Handle, disposition: u32) -> Result<(), u32> {
     code(unsafe { close(card, Dword::from(disposition)) })
 }
 
+/// `SCardReconnect`. Returns the active protocol.
+///
+/// # Errors
+///
+/// The service's status code.
+pub fn reconnect(
+    card: Handle,
+    share: u32,
+    protocols: u32,
+    initialization: u32,
+) -> Result<u32, u32> {
+    let mut active = 0;
+    // SAFETY: passes values and a live local for the protocol.
+    code(unsafe {
+        reopen(
+            card,
+            Dword::from(share),
+            Dword::from(protocols),
+            Dword::from(initialization),
+            &raw mut active,
+        )
+    })?;
+    Ok(narrow(active))
+}
+
 /// `SCardBeginTransaction`; blocks while another connection holds one.
 ///
 /// # Errors
@@ -222,8 +489,33 @@ pub fn end_transaction(card: Handle, disposition: u32) -> Result<(), u32> {
     code(unsafe { end(card, Dword::from(disposition)) })
 }
 
-/// `SCardTransmit` under `protocol` (the value `connect` returned). Writes the response into
-/// `receive` and returns its length.
+/// The receive protocol structure of a `SCardTransmit`.
+pub struct ReceivePci<'a> {
+    /// `dwProtocol`, in and out.
+    pub protocol: u32,
+    /// Room for the octets that follow the structure.
+    pub extra: &'a mut [u8],
+    /// Set to the number of octets of `extra` the service says follow the structure.
+    pub extra_length: usize,
+}
+
+/// A `SCARD_IO_REQUEST` followed by `extra`, held as `DWORD`s so it is aligned.
+fn pci(protocol: u32, extra: &[u8]) -> Vec<Dword> {
+    const WORD: usize = size_of::<Dword>();
+    let header = size_of::<IoRequest>() / WORD;
+    let mut words = vec![0; header + extra.len().div_ceil(WORD)];
+    words[0] = Dword::from(protocol);
+    words[1] = length(size_of::<IoRequest>() + extra.len());
+    for (word, chunk) in words[header..].iter_mut().zip(extra.chunks(WORD)) {
+        let mut bytes = [0; WORD];
+        bytes[..chunk.len()].copy_from_slice(chunk);
+        *word = Dword::from_ne_bytes(bytes);
+    }
+    words
+}
+
+/// `SCardTransmit` under `protocol` (the value `connect` returned), with `send_extra` after the
+/// send structure. Writes the response into `receive` and returns its length.
 ///
 /// # Errors
 ///
@@ -231,57 +523,136 @@ pub fn end_transaction(card: Handle, disposition: u32) -> Result<(), u32> {
 pub fn transmit(
     card: Handle,
     protocol: u32,
+    send_extra: &[u8],
     send: &[u8],
+    receive_pci: Option<&mut ReceivePci<'_>>,
     receive: &mut [u8],
 ) -> Result<usize, u32> {
-    let pci = IoRequest {
-        protocol: Dword::from(protocol),
-        #[allow(clippy::cast_possible_truncation)]
-        length: size_of::<IoRequest>() as Dword,
-    };
+    let request = pci(protocol, send_extra);
+    let mut answer = receive_pci
+        .as_ref()
+        .map(|wanted| pci(wanted.protocol, &vec![0; wanted.extra.len()]));
+    let answer_pointer = answer.as_mut().map_or(ptr::null_mut(), |words| {
+        words.as_mut_ptr().cast::<IoRequest>()
+    });
     let mut received = length(receive.len());
-    // SAFETY: `send` and `receive` are passed with their own lengths, `pci` is a live
-    // `SCARD_IO_REQUEST`, and no receive protocol structure is asked for.
+    // SAFETY: `send` and `receive` are passed with their own lengths; `request` and `answer` are
+    // live, `DWORD`-aligned buffers that begin with a `SCARD_IO_REQUEST` whose `cbPciLength` does
+    // not exceed the buffer.
     code(unsafe {
         exchange(
             card,
-            &raw const pci,
+            request.as_ptr().cast::<IoRequest>(),
             send.as_ptr(),
             length(send.len()),
-            ptr::null_mut(),
+            answer_pointer,
             receive.as_mut_ptr(),
             &raw mut received,
         )
     })?;
-    Ok(usize::try_from(received)
-        .unwrap_or(usize::MAX)
-        .min(receive.len()))
+    if let (Some(wanted), Some(words)) = (receive_pci, answer) {
+        let header = size_of::<IoRequest>();
+        wanted.protocol = narrow(words[0]);
+        wanted.extra_length = written(words[1], header + wanted.extra.len()).saturating_sub(header);
+        let tail = words[header / size_of::<Dword>()..]
+            .iter()
+            .flat_map(|word| word.to_ne_bytes());
+        for (to, from) in wanted.extra.iter_mut().zip(tail) {
+            *to = from;
+        }
+    }
+    Ok(written(received, receive.len()))
 }
 
-/// `SCardStatus`, for the Answer-to-Reset only: writes it into `atr` and returns its length.
+/// What `SCardStatus` wrote.
+#[derive(Clone, Copy, Debug)]
+pub struct Status {
+    /// The length of the reader names, or the length needed when none were asked for.
+    pub names_length: usize,
+    /// `dwState`, in the system's own values.
+    pub state: u32,
+    /// `dwProtocol`, in the system's own values.
+    pub protocol: u32,
+    /// The length of the Answer-to-Reset.
+    pub atr_length: usize,
+}
+
+/// `SCardStatus`: the reader's names as a multi-string (`None` asks only for their length), the
+/// state, the protocol and the Answer-to-Reset.
 ///
 /// # Errors
 ///
-/// The service's status code.
-pub fn status(card: Handle, atr: &mut [u8]) -> Result<usize, u32> {
-    let mut names_length = 0;
+/// The service's status code, among them `SCARD_E_INSUFFICIENT_BUFFER` when `names` is too short.
+pub fn status(card: Handle, names: Option<&mut [u8]>, atr: &mut [u8]) -> Result<Status, u32> {
+    let capacity = names.as_ref().map(|names| names.len());
+    let (pointer, mut names_length) = output::<c_char>(names);
     let mut state = 0;
     let mut protocol = 0;
     let mut atr_length = length(atr.len());
-    // SAFETY: the reader name is not asked for (null, with a zero length); `atr` is passed with its
-    // own length and the other outputs are live locals.
-    code(unsafe {
+    // SAFETY: `pointer` is null, with a zero length, or points at `names_length` writable bytes;
+    // `atr` is passed with its own length and the other outputs are live locals.
+    let result = code(unsafe {
         card_status(
             card,
-            ptr::null_mut(),
+            pointer,
             &raw mut names_length,
             &raw mut state,
             &raw mut protocol,
             atr.as_mut_ptr(),
             &raw mut atr_length,
         )
-    })?;
-    Ok(usize::try_from(atr_length)
-        .unwrap_or(usize::MAX)
-        .min(atr.len()))
+    });
+    match result {
+        // Asking with no buffer: some versions of the service call that too short.
+        Err(INSUFFICIENT_BUFFER) if capacity.is_none() => {}
+        other => other?,
+    }
+    let needed = usize::try_from(names_length).unwrap_or(usize::MAX);
+    Ok(Status {
+        names_length: capacity.map_or(needed, |capacity| needed.min(capacity)),
+        state: narrow(state),
+        protocol: narrow(protocol),
+        atr_length: written(atr_length, atr.len()),
+    })
+}
+
+/// `SCardGetAttrib`: the value of attribute `id`. With `value` of `None` returns the length needed.
+///
+/// # Errors
+///
+/// The service's or the driver's status code.
+pub fn get_attribute(card: Handle, id: u32, value: Option<&mut [u8]>) -> Result<usize, u32> {
+    let capacity = value.as_ref().map(|value| value.len());
+    let (pointer, mut size) = output::<u8>(value);
+    // SAFETY: `pointer` is null, asking for the size, or points at `size` writable bytes.
+    code(unsafe { attribute(card, Dword::from(id), pointer, &raw mut size) })?;
+    let needed = usize::try_from(size).unwrap_or(usize::MAX);
+    Ok(capacity.map_or(needed, |capacity| needed.min(capacity)))
+}
+
+/// `SCardSetAttrib`.
+///
+/// # Errors
+///
+/// The service's or the driver's status code.
+pub fn set_attribute(card: Handle, id: u32, value: &[u8]) -> Result<(), u32> {
+    // SAFETY: `value` is passed with its own length.
+    code(unsafe { change_attribute(card, Dword::from(id), value.as_ptr(), length(value.len())) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Dword, IoRequest, pci};
+
+    #[test]
+    fn extra_octets_follow_the_structure_and_are_counted_exactly() {
+        let header = size_of::<IoRequest>();
+        let words = pci(2, &[1, 2, 3, 4, 5]);
+        let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_ne_bytes()).collect();
+        assert_eq!(words[0], 2);
+        assert_eq!(words[1], Dword::try_from(header + 5).unwrap());
+        assert_eq!(&bytes[header..header + 5], [1, 2, 3, 4, 5]);
+        assert!(bytes.len() >= header + 5);
+        assert_eq!(pci(1, &[]).len() * size_of::<Dword>(), header);
+    }
 }

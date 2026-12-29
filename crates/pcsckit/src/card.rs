@@ -5,97 +5,26 @@
 //! §3.1.2.1 (what a reader subsystem does with an APDU). The numeric values are those of
 //! `pcsclite.h`, `winscard.h` and `winsmcrd.h`.
 
-use std::ffi::{CStr, CString};
+use std::ffi::CStr;
 use std::vec;
 use std::vec::Vec;
 
 use pcsckit_sys as sys;
 
-use crate::Error;
+use crate::buffer::read_sized;
 use crate::names::split;
 use crate::pin_pad::{self, PinEntry};
+use crate::{
+    CardState, Context, Disposition, Error, Pci, ProtocolMask, Protocols, Scope, ShareMode, Status,
+};
 
-/// Whether other applications may use the card too (PC/SC Part 5 §3.2.5.2, `Connect`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShareMode {
-    /// Only this connection.
-    Exclusive = 1,
-    /// Alongside other connections.
-    Shared = 2,
-}
-
-/// The protocols a connection will accept (PC/SC Part 5 §3.2.5.2, `Connect`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Protocols {
-    /// T=0 only.
-    T0 = 1,
-    /// T=1 only.
-    T1 = 2,
-    /// Either.
-    Any = 3,
-}
-
-/// What to do to the card when a connection or transaction ends (PC/SC Part 5 §3.2.5.2).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Disposition {
-    /// Nothing.
-    LeaveCard = 0,
-    /// Reset it.
-    ResetCard = 1,
-    /// Power it down.
-    UnpowerCard = 2,
-    /// Eject it.
-    EjectCard = 3,
-}
-
-/// A user-scope context, released when dropped.
-struct Context(sys::Handle);
-
-impl Context {
-    fn establish() -> Result<Self, Error> {
-        sys::establish_context().map(Self).map_err(Error)
-    }
-}
-
-impl Drop for Context {
-    fn drop(&mut self) {
-        // Nothing can be done about a failure here.
-        let _ = sys::release_context(self.0);
-    }
-}
-
-/// The names of the readers the PC/SC service knows, empty when there are none.
-///
-/// The names are the service's own bytes, so each can be passed back to [`Card::connect`]; use
-/// `CStr::to_string_lossy` to show one.
-///
-/// # Errors
-///
-/// The service's error, for example [`Error::NO_SERVICE`].
-pub fn list_readers() -> Result<Vec<CString>, Error> {
-    let context = Context::establish()?;
-    // A reader may arrive between asking for the size and asking for the names.
-    let mut tries = 0;
-    loop {
-        let needed = match sys::list_readers(context.0, None).map_err(Error) {
-            Err(Error::NO_READERS_AVAILABLE) => return Ok(Vec::new()),
-            other => other?,
-        };
-        let mut names = vec![0; needed];
-        tries += 1;
-        match sys::list_readers(context.0, Some(&mut names)).map_err(Error) {
-            Ok(written) => {
-                names.truncate(written);
-                return Ok(split(&names));
-            }
-            Err(Error::NO_READERS_AVAILABLE) => return Ok(Vec::new()),
-            Err(Error::INSUFFICIENT_BUFFER) if tries < 3 => {}
-            Err(error) => return Err(error),
-        }
-    }
-}
+/// ISO/IEC 7816-3 allows 33 octets of Answer-to-Reset; `winscard.h` callers commonly offer 36.
+const ATR_ROOM: usize = 36;
 
 /// A connection to the card in one reader.
+///
+/// [`connect`](Self::connect) gives it a context of its own;
+/// [`Context::connect`](crate::Context::connect) shares one.
 ///
 /// Dropping it disconnects and **resets the card**, which ends any verified-PIN state on it. Use
 /// [`disconnect`](Self::disconnect) to choose otherwise.
@@ -129,9 +58,22 @@ impl Card {
         share: ShareMode,
         protocols: Protocols,
     ) -> Result<Self, Error> {
-        let context = Context::establish()?;
+        Self::open(
+            Context::establish(Scope::User)?,
+            reader,
+            share,
+            protocols.into(),
+        )
+    }
+
+    pub(crate) fn open(
+        context: Context,
+        reader: &CStr,
+        share: ShareMode,
+        protocols: ProtocolMask,
+    ) -> Result<Self, Error> {
         let (handle, protocol) =
-            sys::connect(context.0, reader, share as u32, protocols as u32).map_err(Error)?;
+            sys::connect(context.0.0, reader, share as u32, protocols.0).map_err(Error)?;
         Ok(Self {
             handle,
             protocol,
@@ -140,16 +82,148 @@ impl Card {
         })
     }
 
+    /// The protocol the connection is using.
+    #[must_use]
+    pub fn active_protocol(&self) -> ProtocolMask {
+        ProtocolMask(self.protocol)
+    }
+
+    /// Renews the connection, after [`Error::RESET_CARD`] or to change how the card is shared,
+    /// doing `initialization` to the card (`SCardReconnect`). Returns the protocol now in use.
+    ///
+    /// # Errors
+    ///
+    /// The service's error. The connection is then as it was.
+    pub fn reconnect(
+        &mut self,
+        share: ShareMode,
+        protocols: impl Into<ProtocolMask>,
+        initialization: Disposition,
+    ) -> Result<ProtocolMask, Error> {
+        self.protocol = sys::reconnect(
+            self.handle,
+            share as u32,
+            protocols.into().0,
+            initialization as u32,
+        )
+        .map_err(Error)?;
+        Ok(ProtocolMask(self.protocol))
+    }
+
+    /// The reader's names, the card's state, the protocol and the Answer-to-Reset
+    /// (`SCardStatus`).
+    ///
+    /// # Errors
+    ///
+    /// The service's error, for example when the card was removed or reset.
+    pub fn status(&self) -> Result<Status, Error> {
+        let mut atr = [0; ATR_ROOM];
+        let mut tries = 0;
+        loop {
+            let needed = sys::status(self.handle, None, &mut atr)
+                .map_err(Error)?
+                .names_length;
+            let mut names = vec![0; needed];
+            tries += 1;
+            match sys::status(self.handle, Some(&mut names), &mut atr).map_err(Error) {
+                Ok(status) => {
+                    names.truncate(status.names_length);
+                    return Ok(Status {
+                        reader_names: split(&names),
+                        state: status.state,
+                        protocol: ProtocolMask(status.protocol),
+                        atr: atr[..status.atr_length].to_vec(),
+                    });
+                }
+                Err(Error::INSUFFICIENT_BUFFER) if tries < 3 => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    /// The card's state, protocol and Answer-to-Reset as `SCardState` gives them. `WinSCard`
+    /// only; [`status`](Self::status) works on both systems.
+    ///
+    /// # Errors
+    ///
+    /// The service's error.
+    pub fn state(&self) -> Result<CardState, Error> {
+        let mut atr = [0; ATR_ROOM];
+        let (state, protocol, written) = sys::state(self.handle, &mut atr).map_err(Error)?;
+        Ok(CardState {
+            state,
+            protocol: ProtocolMask(protocol),
+            atr: atr[..written].to_vec(),
+        })
+    }
+
+    /// The value of the reader or card attribute `id`, one of `SCARD_ATTR_*` (`SCardGetAttrib`).
+    ///
+    /// # Errors
+    ///
+    /// The service's or the driver's error, for an attribute the reader does not have.
+    pub fn attribute(&self, id: u32) -> Result<Vec<u8>, Error> {
+        read_sized(|value| sys::get_attribute(self.handle, id, value))
+    }
+
+    /// Sets the attribute `id` (`SCardSetAttrib`).
+    ///
+    /// # Errors
+    ///
+    /// The service's or the driver's error.
+    pub fn set_attribute(&mut self, id: u32, value: &[u8]) -> Result<(), Error> {
+        sys::set_attribute(self.handle, id, value).map_err(Error)
+    }
+
+    /// Sends `input` to the reader's driver under `code` and writes its answer into `output`,
+    /// returning the length (`SCardControl`). [`control_code`](crate::control_code) builds a code.
+    ///
+    /// # Errors
+    ///
+    /// The service's or the driver's error.
+    pub fn control(&mut self, code: u32, input: &[u8], output: &mut [u8]) -> Result<usize, Error> {
+        sys::control(self.handle, code, input, output).map_err(Error)
+    }
+
+    /// How many commands have been sent to the card since the reader was plugged in
+    /// (`SCardGetTransmitCount`, `WinSCard` only).
+    ///
+    /// # Errors
+    ///
+    /// The service's error.
+    pub fn transmit_count(&self) -> Result<u32, Error> {
+        sys::transmit_count(self.handle).map_err(Error)
+    }
+
+    /// Starts a transaction and leaves it to the caller to end, for one that outlives a borrow of
+    /// the card. [`transaction`](Self::transaction) ends it by itself.
+    ///
+    /// # Errors
+    ///
+    /// As [`transaction`](Self::transaction).
+    pub fn begin_transaction(&mut self) -> Result<(), Error> {
+        sys::begin_transaction(self.handle).map_err(Error)
+    }
+
+    /// Ends the transaction [`begin_transaction`](Self::begin_transaction) started, doing to the
+    /// card what `disposition` says.
+    ///
+    /// # Errors
+    ///
+    /// The service's error, for example [`Error::NOT_TRANSACTED`].
+    pub fn end_transaction(&mut self, disposition: Disposition) -> Result<(), Error> {
+        sys::end_transaction(self.handle, disposition as u32).map_err(Error)
+    }
+
     /// The card's Answer-to-Reset.
     ///
     /// # Errors
     ///
     /// The service's error, for example when the card was removed or reset.
     pub fn atr(&self) -> Result<Vec<u8>, Error> {
-        // ISO/IEC 7816-3 allows 33 bytes; `winscard.h` callers commonly offer 36.
-        let mut atr = [0; 36];
-        let written = sys::status(self.handle, &mut atr).map_err(Error)?;
-        Ok(atr[..written].to_vec())
+        let mut atr = [0; ATR_ROOM];
+        let status = sys::status(self.handle, None, &mut atr).map_err(Error)?;
+        Ok(atr[..status.atr_length].to_vec())
     }
 
     /// Starts a transaction: until the returned value is dropped, other applications cannot use
@@ -229,7 +303,49 @@ impl Card {
     ///
     /// The service's error, for example [`Error::INSUFFICIENT_BUFFER`].
     pub fn transmit(&mut self, command: &[u8], response: &mut [u8]) -> Result<usize, Error> {
-        sys::transmit(self.handle, self.protocol, command, response).map_err(Error)
+        sys::transmit(self.handle, self.protocol, &[], command, None, response).map_err(Error)
+    }
+
+    /// [`transmit`](Self::transmit) with the protocol structures given by the caller: `send_pci`
+    /// goes with the command, and when `receive_pci` is given it is offered to the service, with
+    /// room for as many extra octets as it holds, and replaced by what the service wrote. Do not
+    /// take that protocol for [`active_protocol`](Self::active_protocol): `pcsc-lite` 2.3.3 wrote
+    /// 1 for a T=1 exchange.
+    ///
+    /// # Errors
+    ///
+    /// As [`transmit`](Self::transmit). `receive_pci` is then unchanged.
+    pub fn transmit_with(
+        &mut self,
+        send_pci: &Pci,
+        command: &[u8],
+        receive_pci: Option<&mut Pci>,
+        response: &mut [u8],
+    ) -> Result<usize, Error> {
+        let mut extra = receive_pci
+            .as_ref()
+            .map_or_else(Vec::new, |pci| vec![0; pci.extra.len()]);
+        let mut answer = receive_pci.as_ref().map(|pci| sys::ReceivePci {
+            protocol: pci.protocol.0,
+            extra: &mut extra,
+            extra_length: 0,
+        });
+        let length = sys::transmit(
+            self.handle,
+            send_pci.protocol.0,
+            &send_pci.extra,
+            command,
+            answer.as_mut(),
+            response,
+        )
+        .map_err(Error)?;
+        let written = answer.map(|answer| (answer.protocol, answer.extra_length));
+        if let (Some(pci), Some((protocol, count))) = (receive_pci, written) {
+            extra.truncate(count);
+            pci.protocol = ProtocolMask(protocol);
+            pci.extra = extra;
+        }
+        Ok(length)
     }
 }
 

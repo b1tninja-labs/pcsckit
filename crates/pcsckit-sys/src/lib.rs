@@ -1,11 +1,12 @@
-//! The ten system PC/SC functions `pcsckit` calls, behind safe signatures.
+//! The system PC/SC functions `pcsckit` calls, behind safe signatures.
 //!
 //! Windows links `winscard.dll`; Linux links `pcsc-lite`'s `libpcsclite`. Other targets are not
-//! supported and fail to compile.
+//! supported and fail to compile. The calls `pcsc-lite` lacks return
+//! `SCARD_E_UNSUPPORTED_FEATURE` there.
 //!
 //! The declarations follow `winscard.h` and `winsmcrd.h` of the Windows SDK 10.0.26100.0, and
 //! `winscard.h`, `pcsclite.h` and `wintypes.h` of pcsc-lite's development package. The meaning of
-//! the calls is that of the PC/SC Workgroup specification, Part 5 §3.2.5.2.
+//! the calls is that of the PC/SC Workgroup specification, Part 5 §3.2.5.
 //!
 //! Every function returns the service's status code as an unsigned 32-bit value: zero is success.
 
@@ -13,8 +14,21 @@
 compile_error!("pcsckit supports Windows and Linux; no other system's header has been read");
 
 mod ffi;
+#[cfg(not(windows))]
+#[path = "other.rs"]
+mod system_only;
+#[cfg(windows)]
+#[path = "windows.rs"]
+mod system_only;
 
 pub use ffi::{
-    Handle, begin_transaction, connect, control, control_code, disconnect, end_transaction,
-    establish_context, list_readers, release_context, status, transmit,
+    AtrMask, Handle, ReaderState, ReceivePci, STATE_ATR_SIZE, Status, begin_transaction, cancel,
+    connect, control, control_code, disconnect, end_transaction, establish_context, get_attribute,
+    get_status_change, is_valid_context, list_reader_groups, list_readers, reconnect,
+    release_context, set_attribute, status, transmit,
+};
+pub use system_only::{
+    add_reader_to_group, device_type_id, forget_reader, forget_reader_group, introduce_reader,
+    introduce_reader_group, locate_cards, locate_cards_by_atr, read_cache, reader_icon,
+    remove_reader_from_group, state, transmit_count, wait_for_service, write_cache,
 };
