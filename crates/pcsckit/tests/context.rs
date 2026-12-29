@@ -206,7 +206,7 @@ fn a_command_crosses_with_the_callers_protocol_structures() {
         .expect("connect");
     let send = Pci {
         protocol: card.active_protocol(),
-        extra: Vec::new(),
+        extra: vec![1, 2, 3],
     };
     let mut receive = Pci {
         protocol: ProtocolMask::UNDEFINED,
@@ -241,9 +241,42 @@ fn a_direct_connection_controls_the_reader() {
     assert!(matches!(outcome, Ok(0) | Err(_)), "{outcome:?}");
 }
 
+/// What `Context` warns of. `WinSCard` does not do this.
 #[cfg(not(windows))]
 #[test]
-#[ignore = "needs a PC/SC service"]
+#[ignore = "needs pcsc-lite"]
+fn a_wait_holds_up_other_calls_on_its_context_and_no_other() {
+    let context = context();
+    let waiting = context.clone();
+    let thread = thread::spawn(move || {
+        let pnp = c"\\\\?PnP?\\Notification";
+        let mut states = [ReaderState::new(pnp, ReaderState::UNAWARE)];
+        waiting
+            .get_status_change(Some(Duration::ZERO), &mut states)
+            .ok();
+        let now = states[0].event_state() & !ReaderState::CHANGED;
+        states[0].set_current_state(now);
+        waiting.get_status_change(Some(Duration::from_secs(3)), &mut states)
+    });
+    thread::sleep(Duration::from_millis(500));
+
+    let started = Instant::now();
+    self::context().list_readers().expect("another context");
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "another context"
+    );
+    context.list_readers().expect("the same context");
+    assert!(
+        started.elapsed() > Duration::from_secs(1),
+        "the same context"
+    );
+    assert_eq!(thread.join().unwrap(), Err(Error::TIMEOUT));
+}
+
+#[cfg(not(windows))]
+#[test]
+#[ignore = "needs a PC/SC service and a card"]
 fn the_calls_pcsc_lite_lacks_say_so() {
     let context = context();
     let unsupported = Error::UNSUPPORTED_FEATURE;
@@ -252,5 +285,23 @@ fn the_calls_pcsc_lite_lacks_say_so() {
     assert_eq!(context.read_cache([0; 16], 0, c"name"), Err(unsupported));
     assert_eq!(context.reader_icon(c"reader"), Err(unsupported));
     assert_eq!(context.device_type_id(c"reader"), Err(unsupported));
+    assert_eq!(context.forget_reader_group(c"g"), Err(unsupported));
+    assert_eq!(context.introduce_reader(c"r", c"d"), Err(unsupported));
+    assert_eq!(context.forget_reader(c"r"), Err(unsupported));
+    assert_eq!(context.add_reader_to_group(c"r", c"g"), Err(unsupported));
+    assert_eq!(
+        context.remove_reader_from_group(c"r", c"g"),
+        Err(unsupported)
+    );
+    assert_eq!(context.locate_cards_by_atr(&[], &mut []), Err(unsupported));
+    assert_eq!(
+        context.write_cache([0; 16], 0, c"name", &[]),
+        Err(unsupported)
+    );
+    let card = context
+        .connect(&reader(&context), ShareMode::Shared, Protocols::Any)
+        .expect("connect");
+    assert_eq!(card.state(), Err(unsupported));
+    assert_eq!(card.transmit_count(), Err(unsupported));
     assert_eq!(pcsckit::wait_for_service(None), Err(unsupported));
 }

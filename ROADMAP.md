@@ -10,7 +10,7 @@ with no card connected.
 | [ok] | One `transmit` carries one command and returns the whole response | PC/SC Part 5 §3.2.5.2 | card::a_command_and_its_response_cross_inside_and_outside_a_transaction |
 | [ok] | A `61xx` reaches the caller | PC/SC Part 3 §3.1.2.1.2 | card::more_data_is_reported_to_the_caller |
 | [ok] | A transaction keeps a second connection waiting until it is dropped | PC/SC Part 5 §3.2.5.2 | card::a_transaction_keeps_another_connection_waiting |
-| [ok] | `disconnect(LeaveCard)` keeps a verified PIN; dropping resets the card | PC/SC Part 5 §3.2.5.2 | card::leaving_the_card_keeps_the_pin_and_dropping_resets_it |
+| [ok] | `disconnect(LeaveCard)` keeps a verified PIN; dropping resets the card (runs only with `PCSCKIT_TEST_PIN`; passes without testing otherwise) | PC/SC Part 5 §3.2.5.2 | card::leaving_the_card_keeps_the_pin_and_dropping_resets_it |
 | [ok] | A reader with no keypad answers `None` | PC/SC Part 10 §2.2 | card::a_reader_without_a_keypad_says_so |
 | [unread] | Keypad PIN entry: the `PIN_VERIFY` bytes are checked only against the field table | PC/SC Part 10 §2.5.2 | pin_pad unit tests; no keypad reader used |
 | [open] | Card tests against a physical reader and `WinSCard` | none | none |
@@ -20,7 +20,9 @@ with no card connected.
 | [ok] | `reconnect` recovers a connection whose card another one reset | PC/SC Part 5 §3.2.5.2 | context::reconnect_recovers_a_connection_another_one_reset |
 | [ok] | Status and the ATR attribute agree with the Answer-to-Reset | PC/SC Part 5 §3.2.5.2 | context::status_and_attributes_agree_with_the_answer_to_reset |
 | [ok] | A transaction begun by hand holds until ended | PC/SC Part 5 §3.2.5.2 | context::a_transaction_begun_by_hand_holds_until_ended |
-| [ok] | A command crosses with the caller's protocol structures | PC/SC Part 5 §3.2.5.2 | context::a_command_crosses_with_the_callers_protocol_structures, ffi unit test |
+| [ok] | A command crosses with protocol structures the caller gave, and the received protocol is written back | PC/SC Part 5 §3.2.5.2 | context::a_command_crosses_with_the_callers_protocol_structures |
+| [unread] | Extra octets of a protocol structure reaching a driver or coming back: their layout is unit tested, `pcsc-lite` writes none | `pcsclite.h` | ffi unit test |
+| [ok] | On `pcsc-lite` a status wait holds up other calls on its context and not on another | `pcsc-lite` 2.3.3, observed | context::a_wait_holds_up_other_calls_on_its_context_and_no_other |
 | [ok] | Reader groups are listed | PC/SC Part 5 §3.2.2.2 | context::a_context_is_valid_and_lists_its_groups |
 | [ok] | The calls `pcsc-lite` lacks return `UNSUPPORTED_FEATURE` | `pcsclite.h` | context::the_calls_pcsc_lite_lacks_say_so |
 | [ok] | `WinSCard`'s cache returns a fresh entry and says when one is missing or stale | `winscard.h` | winscard::the_cache_gives_back_what_was_written_while_it_is_fresh |

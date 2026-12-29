@@ -25,6 +25,11 @@ impl Drop for Handle {
 ///
 /// Clones share one context, so that one thread can [`cancel`](Self::cancel) the wait another is
 /// in. A [`Card`] connected through it keeps it alive.
+///
+/// **`pcsc-lite` runs the calls on one context one at a time**, `cancel` apart: while a thread is
+/// in [`get_status_change`](Self::get_status_change), any other call on this context, or on a
+/// [`Card`] connected through it, waits for that to end. Give a long wait a context of its own.
+/// `WinSCard` answers the other calls at once.
 #[derive(Clone)]
 pub struct Context(pub(crate) Arc<Handle>);
 
@@ -54,6 +59,9 @@ impl Context {
 
     /// Ends the [`get_status_change`](Self::get_status_change) calls outstanding on this context,
     /// which then return [`Error::CANCELLED`] (`SCardCancel`).
+    ///
+    /// On `pcsc-lite` a cancel that arrives before the wait has begun does nothing. A caller that
+    /// must not miss one waits with a timeout and looks for its own request to stop in between.
     ///
     /// # Errors
     ///

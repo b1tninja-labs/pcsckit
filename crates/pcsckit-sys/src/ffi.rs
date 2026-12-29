@@ -272,9 +272,12 @@ pub(crate) fn code(status: Long) -> Result<(), u32> {
     }
 }
 
-/// A slice length as a `DWORD`; a longer slice is offered as the largest `DWORD`.
+/// A slice length as a `DWORD`. A longer slice is offered as one less than the largest `DWORD`,
+/// which is `SCARD_AUTOALLOCATE`: it would have the service write a pointer into the buffer.
 pub(crate) fn length(bytes: usize) -> Dword {
-    Dword::try_from(bytes).unwrap_or(Dword::MAX)
+    Dword::try_from(bytes)
+        .unwrap_or(Dword::MAX)
+        .min(Dword::MAX - 1)
 }
 
 /// A `DWORD` the service wrote, which holds a 32-bit quantity on every system.
@@ -642,7 +645,13 @@ pub fn set_attribute(card: Handle, id: u32, value: &[u8]) -> Result<(), u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Dword, IoRequest, pci};
+    use super::{Dword, IoRequest, length, pci};
+
+    #[test]
+    fn no_length_is_the_request_to_allocate() {
+        assert_eq!(length(usize::MAX), Dword::MAX - 1);
+        assert_eq!(length(7), 7);
+    }
 
     #[test]
     fn extra_octets_follow_the_structure_and_are_counted_exactly() {

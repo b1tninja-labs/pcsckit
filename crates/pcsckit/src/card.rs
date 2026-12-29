@@ -308,7 +308,8 @@ impl Card {
 
     /// [`transmit`](Self::transmit) with the protocol structures given by the caller: `send_pci`
     /// goes with the command, and when `receive_pci` is given it is offered to the service, with
-    /// room for as many extra octets as it holds, and replaced by what the service wrote. Do not
+    /// room for as many extra octets as it holds, and replaced by what the service wrote. Those
+    /// octets start as zeros, not as the caller left them, and `pcsc-lite` writes none. Do not
     /// take that protocol for [`active_protocol`](Self::active_protocol): `pcsc-lite` 2.3.3 wrote
     /// 1 for a T=1 exchange.
     ///
