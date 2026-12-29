@@ -25,6 +25,8 @@ with no card connected.
 | [ok] | The calls `pcsc-lite` lacks return `UNSUPPORTED_FEATURE` | `pcsclite.h` | context::the_calls_pcsc_lite_lacks_say_so |
 | [ok] | `WinSCard`'s cache returns a fresh entry and says when one is missing or stale | `winscard.h` | winscard::the_cache_gives_back_what_was_written_while_it_is_fresh |
 | [ok] | `WinSCard` card search and reader properties refuse unknown names | PC/SC Part 5 §3.2.4.2 | winscard::a_card_name_nobody_introduced_is_unknown, winscard::a_reader_that_is_not_there_has_no_device_or_icon |
+| [unread] | Card search finding a card: it needs a reader and an introduced card type | PC/SC Part 5 §3.2.4.2 | none |
+| [unread] | Listing only the readers of a group: `pcsc-lite` ignores the groups, and Windows had no reader | PC/SC Part 5 §3.2.2.2 | none |
 | [unread] | A direct connection and `control`: `vpcd` has no control codes to answer | PC/SC Part 10 §2.2 | context::a_direct_connection_controls_the_reader |
 | [unread] | On `WinSCard`: status, reconnect, attributes, `SCardState`, transmit count, receive structures | `winscard.h` | need a card |
 | [unread] | Reader and group management: declared, never run (needs rights and changes the system) | PC/SC Part 5 §3.2.2.2 | none |
