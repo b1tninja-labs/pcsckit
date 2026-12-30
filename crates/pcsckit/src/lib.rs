@@ -1,4 +1,5 @@
-//! The system PC/SC service: `WinSCard` on Windows, `pcsc-lite` on Linux.
+//! The system PC/SC service: `WinSCard` on Windows, `pcsc-lite` on Linux, the `PCSC` framework on
+//! macOS.
 //!
 //! List readers, wait for cards, connect to one, send it command APDUs, hold a transaction and
 //! have a reader with a keypad take or change a PIN and say what it supports. [`Card`] is enough to talk to a card; [`Context`] has

@@ -9,7 +9,7 @@ use std::ptr;
 use crate::wide;
 
 /// `LONG`, `DWORD` and the handle types: 32-bit values and pointer-sized handles on Windows, C
-/// `long` on Linux (`wintypes.h`, `pcsclite.h`).
+/// `long` on Linux, and 32-bit values and handles on macOS (`wintypes.h`, `pcsclite.h`).
 #[cfg(windows)]
 mod types {
     /// `LONG`.
@@ -19,7 +19,16 @@ mod types {
     /// `SCARDCONTEXT` and `SCARDHANDLE`.
     pub type Handle = usize;
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod types {
+    /// `LONG`.
+    pub type Long = i32;
+    /// `DWORD`.
+    pub type Dword = u32;
+    /// `SCARDCONTEXT` and `SCARDHANDLE`.
+    pub type Handle = i32;
+}
+#[cfg(not(any(windows, target_os = "macos")))]
 mod types {
     /// `LONG`.
     pub type Long = std::ffi::c_long;
@@ -123,8 +132,10 @@ pub(crate) fn names_out(
     }
 }
 
-/// `SCARD_READERSTATE` (`SCARD_READERSTATEW` on Windows).
-#[repr(C)]
+/// `SCARD_READERSTATE` (`SCARD_READERSTATEW` on Windows). macOS packs it to one byte
+/// (`#pragma pack(1)` in the framework's `pcsclite.h`).
+#[cfg_attr(not(target_os = "macos"), repr(C))]
+#[cfg_attr(target_os = "macos", repr(C, packed))]
 pub(crate) struct RawState {
     name: *const Char,
     user_data: *mut c_void,
@@ -315,7 +326,8 @@ macro_rules! system {
             $(#[link_name = $windows] fn $name($($arg: $ty),*) -> Long;)*
         }
         #[cfg(not(windows))]
-        #[link(name = "pcsclite")]
+        #[cfg_attr(target_os = "linux", link(name = "pcsclite"))]
+        #[cfg_attr(target_os = "macos", link(name = "PCSC", kind = "framework"))]
         unsafe extern "C" {
             $(#[link_name = $other] fn $name($($arg: $ty),*) -> Long;)*
         }
@@ -352,14 +364,31 @@ system! {
     fn card_status = "SCardStatusW" / "SCardStatus"
         (card: Handle, names: *mut Char, names_length: *mut Dword, state: *mut Dword,
          protocol: *mut Dword, atr: *mut u8, atr_length: *mut Dword);
-    fn command = "SCardControl" / "SCardControl"
-        (card: Handle, code: Dword, send: *const c_void, send_length: Dword,
-         receive: *mut c_void, receive_length: Dword, returned: *mut Dword);
+}
+
+// Apart from the others because macOS has a third name for it: `SCardControl` there is the old
+// call without a control code, and the header renames `SCardControl` to `SCardControl132`.
+#[cfg_attr(windows, link(name = "winscard"))]
+#[cfg_attr(target_os = "linux", link(name = "pcsclite"))]
+#[cfg_attr(target_os = "macos", link(name = "PCSC", kind = "framework"))]
+unsafe extern "system" {
+    #[cfg_attr(target_os = "macos", link_name = "SCardControl132")]
+    #[cfg_attr(not(target_os = "macos"), link_name = "SCardControl")]
+    fn command(
+        card: Handle,
+        code: Dword,
+        send: *const c_void,
+        send_length: Dword,
+        receive: *mut c_void,
+        receive_length: Dword,
+        returned: *mut Dword,
+    ) -> Long;
 }
 
 /// `SCARD_CTL_CODE`: the control code of function `function`. On Windows it is
 /// `CTL_CODE(FILE_DEVICE_SMARTCARD, function, METHOD_BUFFERED, FILE_ANY_ACCESS)` (`winsmcrd.h`,
-/// `winioctl.h`); `pcsc-lite` adds the function to `0x42000000` (`reader.h`).
+/// `winioctl.h`); `pcsc-lite` adds the function to `0x42000000` (`reader.h`). The macOS framework
+/// has no `reader.h`, and `pcsc-lite`'s value is used there.
 #[must_use]
 pub const fn control_code(function: u32) -> u32 {
     if cfg!(windows) {
@@ -809,7 +838,7 @@ mod tests {
                 .map(|&byte| Char::from_ne_bytes([byte]))
                 .collect();
             assert_eq!(named(&raw[1]), expected);
-            assert_eq!(raw[1].current, 2);
+            assert_eq!({ raw[1].current }, 2);
             raw[1].event = 0x22;
             raw[1].atr_length = 2;
             raw[1].atr[..2].copy_from_slice(&[0x3B, 0x80]);
@@ -835,6 +864,16 @@ mod tests {
             size_of::<RawState>(),
             if size_of::<usize>() == 8 { 64 } else { 56 }
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_reader_state_is_packed_as_the_header_has_it() {
+        assert_eq!(
+            std::mem::offset_of!(RawState, atr),
+            2 * size_of::<usize>() + 12
+        );
+        assert_eq!(size_of::<RawState>(), 2 * size_of::<usize>() + 12 + 33);
     }
 
     #[cfg(windows)]

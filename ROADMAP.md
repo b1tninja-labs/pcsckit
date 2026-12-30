@@ -46,5 +46,6 @@ with no card connected.
 | [open] | Not declared, as `rdpkit` asks for none: the selection dialogs | `winscard.h` | none |
 | [ok] | Names on Windows cross through the `W` functions, UTF-8 outside and UTF-16 inside; seen with a cache lookup name | `winscard.h` | winscard::a_name_outside_ascii_crosses_as_utf_16, wide and ffi unit tests |
 | [unread] | A reader, group or card whose name is outside ASCII: none was present to list, watch or connect to | `winscard.h` | need one |
-| [open] | macOS: its header has not been read | none | none |
+| [unread] | macOS: the `PCSC` framework, declarations from the headers of SDK 26.5; no card or reader has been used | the framework's `pcsclite.h` | the `macos` job, ffi unit test |
+| [unread] | Control codes on macOS follow `pcsc-lite`'s `reader.h`; the framework has no such header, so keypad features there are unproven | pcsc-lite `reader.h` | none |
 | [ok] | CI runs the card tests against the stand-in card: the `card` job passed on 2026-12-29, and `.github/card-tests.sh` failed locally on a broken card | none | the `card` job |

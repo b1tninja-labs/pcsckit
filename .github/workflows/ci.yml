@@ -37,6 +37,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.85
       # rust-toolchain.toml says stable and outranks the default the action sets; +toolchain outranks the file.
       - run: cargo +1.85 test
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      # The real service, with no reader: these two need no card.
+      - run: cargo test -p pcsckit --test context -- --ignored --test-threads=1 a_context_is_valid cancel_ends
   windows:
     runs-on: windows-latest
     steps:
