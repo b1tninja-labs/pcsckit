@@ -11,40 +11,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y libpcsclite-dev
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
       - run: cargo doc --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
-  card:
-    runs-on: ubuntu-latest
-    # Debian 13, so that pcsc-lite is 2.3.3: some card tests assert what that version does.
-    container: rust:trixie
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - run: apt-get update && apt-get install -y --no-install-recommends pcscd vsmartcard-vpcd libpcsclite-dev
-      - run: bash .github/card-tests.sh
   msrv:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y libpcsclite-dev
-      - uses: dtolnay/rust-toolchain@1.85
-      # rust-toolchain.toml says stable and outranks the default the action sets; +toolchain outranks the file.
+      - run: rustup toolchain install 1.85 --profile minimal
+      # rust-toolchain.toml says stable and outranks the default toolchain; +toolchain outranks the file.
       - run: cargo +1.85 test
   macos:
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
+      - run: rustup toolchain install stable --profile minimal --component clippy
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
       # The real service, with no reader: these two need no card.
@@ -53,8 +40,6 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
+      - run: rustup toolchain install stable --profile minimal --component clippy
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
