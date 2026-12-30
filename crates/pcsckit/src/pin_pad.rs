@@ -98,13 +98,18 @@ impl PinEntry {
     ///
     /// Source: CCID 1.1 §6.1.11.4 (`82h`: unit byte, position 0, left, ASCII), §6.1.11.5,
     /// §6.1.11.6.
+    ///
+    /// # Panics
+    ///
+    /// When `field` is more than 15, which the structure cannot say.
     #[must_use]
     pub const fn ascii(min_digits: u8, max_digits: u8, field: u8) -> Self {
+        assert!(field <= 15, "a PIN block is at most 15 bytes");
         Self {
             timeout: 0,
             timeout_after_key: 0,
             format: 0x82,
-            pin_block: field & 0x0F,
+            pin_block: field,
             length_format: 0,
             min_digits,
             max_digits,
@@ -182,6 +187,10 @@ impl PinChange {
     /// the validation key ends each entry and three messages are shown, language `0409h`.
     ///
     /// The other values are those of [`PinEntry::ascii`].
+    ///
+    /// # Panics
+    ///
+    /// When `field` is more than 15, as [`PinEntry::ascii`].
     #[must_use]
     pub const fn ascii(min_digits: u8, max_digits: u8, field: u8) -> Self {
         let entry = PinEntry::ascii(min_digits, max_digits, field);
@@ -375,6 +384,12 @@ mod tests {
         assert_eq!(unsupported(0x8010_001F), !cfg!(windows));
         // SCARD_W_REMOVED_CARD: a fault, not a missing keypad.
         assert!(!unsupported(0x8010_0069));
+    }
+
+    #[test]
+    #[should_panic = "at most 15"]
+    fn a_block_too_long_to_say_is_refused() {
+        let _ = PinChange::ascii(6, 8, 16);
     }
 
     /// Constructed from the field table, for a little-endian machine.

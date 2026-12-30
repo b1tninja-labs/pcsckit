@@ -93,7 +93,7 @@ impl Card {
     ///
     /// # Errors
     ///
-    /// The service's error. The connection is then as it was.
+    /// The service's error. Nothing is promised about the card then: `initialization` may already have been done to it.
     pub fn reconnect(
         &mut self,
         share: ShareMode,
