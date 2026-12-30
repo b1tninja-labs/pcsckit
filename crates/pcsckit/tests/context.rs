@@ -1,5 +1,5 @@
 //! The calls a program relaying PC/SC needs, against a running service and a card. Ignored by
-//! default, apart from the calls `pcsc-lite` lacks.
+//! default.
 //!
 //! Set `PCSCKIT_READER` as for `card.rs`. These were written against `pcsc-lite` with vsmartcard's
 //! `vpcd`: run them one at a time.
@@ -221,6 +221,15 @@ fn a_command_crosses_with_the_callers_protocol_structures() {
     // `pcsc-lite` 2.3.3 writes 1, not the 2 of T=1, here, and hands the length back as offered.
     assert_eq!(receive.protocol, ProtocolMask(1));
     assert_eq!(receive.extra, [0; 5]);
+    // The structure given is the one sent: under the protocol not in use the service refuses.
+    let other = Pci {
+        protocol: ProtocolMask::T0,
+        extra: Vec::new(),
+    };
+    assert_eq!(
+        card.transmit_with(&other, &SELECT, None, &mut response),
+        Err(Error::PROTO_MISMATCH)
+    );
     let length = card
         .transmit_with(&send, &SELECT, None, &mut response)
         .expect("transmit without a receive structure");
@@ -256,9 +265,9 @@ fn a_wait_holds_up_other_calls_on_its_context_and_no_other() {
             .ok();
         let now = states[0].event_state() & !ReaderState::CHANGED;
         states[0].set_current_state(now);
-        waiting.get_status_change(Some(Duration::from_secs(3)), &mut states)
+        waiting.get_status_change(Some(Duration::from_secs(6)), &mut states)
     });
-    thread::sleep(Duration::from_millis(500));
+    thread::sleep(Duration::from_secs(1));
 
     let started = Instant::now();
     self::context().list_readers().expect("another context");
