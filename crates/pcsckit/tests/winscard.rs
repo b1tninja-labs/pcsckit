@@ -87,3 +87,79 @@ fn a_reader_that_is_not_there_has_no_device_or_icon() {
     assert_eq!(context.device_type_id(name), Err(Error::UNKNOWN_READER));
     assert_eq!(context.reader_icon(name), Err(Error::UNKNOWN_READER));
 }
+
+/// Reads the card type database, which Windows ships with entries in, and changes nothing.
+#[test]
+#[ignore = "needs the Windows smart card service"]
+fn the_card_types_are_listed_with_their_interfaces_and_providers() {
+    let context = context();
+    let cards = context.list_cards(None, &[]).expect("cards");
+    assert_ne!(cards.len(), 0);
+    let (mut with_interfaces, mut with_provider, mut named) = (0, 0, 0);
+    for card in &cards {
+        let interfaces = context.list_interfaces(card).expect("interfaces");
+        if !interfaces.is_empty() {
+            with_interfaces += 1;
+            // A card type is among those with all of its interfaces.
+            let found = context.list_cards(None, &interfaces).expect("by interface");
+            assert!(found.contains(card), "{card:?}");
+        }
+        with_provider += usize::from(context.provider_id(card).is_ok());
+        // Primary, CSP, KSP and card module.
+        for provider in [1, 2, 3, 0x8000_0001] {
+            if let Ok(name) = context.card_type_provider_name(card, provider) {
+                assert!(!name.is_empty());
+                named += 1;
+            }
+        }
+    }
+    println!(
+        "{} card types, {with_interfaces} with interfaces, {with_provider} with a primary provider, {named} provider names",
+        cards.len()
+    );
+    // The ATR Windows 11 has for this card type, so the filter keeps it and drops others.
+    let atr = [
+        0x3B, 0x8C, 0x80, 0x01, 0x59, 0x75, 0x62, 0x69, 0x6B, 0x65, 0x79, 0x4E, 0x45, 0x4F, 0x72,
+        0x33, 0x58,
+    ];
+    let matching = context.list_cards(Some(&atr), &[]).expect("by ATR");
+    assert!(
+        matching
+            .iter()
+            .any(|card| card.as_c_str() == c"PIVKey Yubikey Neo (58)"),
+        "{matching:?}"
+    );
+    assert!(matching.len() < cards.len(), "{matching:?}");
+    // An interface nobody has.
+    let none = context.list_cards(None, &[*b"pcsckit-no-guid!"]);
+    assert_eq!(none, Ok(vec![]));
+    assert_eq!(
+        context.list_cards(Some(&[0x3B; 34]), &[]),
+        Err(Error(0x8010_0004))
+    );
+}
+
+#[test]
+#[ignore = "needs the Windows smart card service"]
+fn an_unknown_card_type_has_no_interfaces_or_providers() {
+    let context = context();
+    let name = c"pcsckit no such card";
+    assert_eq!(context.list_interfaces(name), Err(Error::UNKNOWN_CARD));
+    assert_eq!(context.provider_id(name), Err(Error::UNKNOWN_CARD));
+    // This call alone answers with `ERROR_FILE_NOT_FOUND`.
+    assert_eq!(context.card_type_provider_name(name, 2), Err(Error(2)));
+}
+
+#[test]
+#[ignore = "needs the Windows smart card service"]
+fn a_reader_that_is_not_there_has_no_device_instance() {
+    let context = context();
+    assert_eq!(
+        context.reader_device_instance_id(c"pcsckit no such reader"),
+        Err(Error::UNKNOWN_READER)
+    );
+    assert_eq!(
+        context.list_readers_with_device_instance_id(c"ROOT\\PCSCKIT\\NONE"),
+        Ok(vec![])
+    );
+}

@@ -37,7 +37,13 @@ with no card connected.
 | [unread] | On `WinSCard`: status, reconnect, attributes, `SCardState`, transmit count, receive structures | `winscard.h` | need a card |
 | [unread] | Reader and group management: declared, never run (needs rights and changes the system) | PC/SC Part 5 §3.2.2.2 | none |
 | [unread] | `set_attribute`: no reader here has a writable attribute | PC/SC Part 5 §3.2.5.2 | none |
-| [open] | Not declared, as `rdpkit` asks for none: the card type database, device instance ids, the selection dialogs, `SCardCancelTransaction` | `winscard.h` | none |
+| [ok] | Card types are listed, by Answer-to-Reset and by interface too, and their provider names read | PC/SC Part 5 §3.2.3.2 | winscard::the_card_types_are_listed_with_their_interfaces_and_providers |
+| [ok] | An unknown card type has no interfaces or providers; a reader that is not there has no device instance, and a device that is not there no readers | PC/SC Part 5 §3.2.3.2, `winscard.h` | winscard::an_unknown_card_type_has_no_interfaces_or_providers, winscard::a_reader_that_is_not_there_has_no_device_instance |
+| [unread] | A card type's interfaces or primary provider read back: none of the 96 types on the machine has either | PC/SC Part 5 §3.2.3.2 | none; needs an introduced card type |
+| [unread] | The device instance id of a reader, and the readers of a device: no reader was present | `winscard.h` | need a reader |
+| [unread] | Card type database writes (introduce, forget, set a provider name): declared, never run (changes the system) | PC/SC Part 5 §3.2.2.2 | none |
+| [open] | `SCardCancelTransaction`: `winscard.h` declares it, but neither `winscard.dll` nor `WinSCard.lib` of SDK 10.0.26100.0 has it, so declaring it would break linking | PC/SC Part 5 §3.2.5.2 | none |
+| [open] | Not declared, as `rdpkit` asks for none: the selection dialogs | `winscard.h` | none |
 | [ok] | Names on Windows cross through the `W` functions, UTF-8 outside and UTF-16 inside; seen with a cache lookup name | `winscard.h` | winscard::a_name_outside_ascii_crosses_as_utf_16, wide and ffi unit tests |
 | [unread] | A reader, group or card whose name is outside ASCII: none was present to list, watch or connect to | `winscard.h` | need one |
 | [open] | macOS: its header has not been read | none | none |

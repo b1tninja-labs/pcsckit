@@ -39,4 +39,13 @@ unsupported! {
     fn reader_icon(Handle, &CStr, Option<&mut [u8]>) -> usize;
     fn device_type_id(Handle, &CStr) -> u32;
     fn wait_for_service(u32) -> ();
+    fn list_cards(Handle, Option<&[u8]>, &[[u8; 16]], Option<&mut [u8]>) -> usize;
+    fn list_interfaces(Handle, &CStr, Option<&mut [[u8; 16]]>) -> usize;
+    fn provider_id(Handle, &CStr) -> [u8; 16];
+    fn card_type_provider_name(Handle, &CStr, u32, Option<&mut [u8]>) -> usize;
+    fn set_card_type_provider_name(Handle, &CStr, u32, &CStr) -> ();
+    fn introduce_card_type(Handle, &CStr, &AtrMask, Option<[u8; 16]>, &[[u8; 16]]) -> ();
+    fn forget_card_type(Handle, &CStr) -> ();
+    fn reader_device_instance_id(Handle, &CStr, Option<&mut [u8]>) -> usize;
+    fn list_readers_with_device_instance_id(Handle, &CStr, Option<&mut [u8]>) -> usize;
 }

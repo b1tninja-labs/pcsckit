@@ -103,7 +103,7 @@ fn names_out(
 /// As above, from UTF-16 to UTF-8. With no buffer the room to offer is the most the names can take,
 /// and a buffer is only sure to do when it is that large.
 #[cfg(windows)]
-fn names_out(
+pub(crate) fn names_out(
     names: Option<&mut [u8]>,
     call: impl FnOnce(*mut Char, *mut Dword) -> Result<(), u32>,
 ) -> (Result<(), u32>, usize) {
@@ -275,6 +275,13 @@ pub struct AtrMask {
 }
 
 impl AtrMask {
+    /// The ATR and the mask, each of the length given to [`new`](Self::new).
+    #[cfg(windows)]
+    pub(crate) fn parts(&self) -> (&[u8], &[u8]) {
+        let length = written(self.length, self.atr.len());
+        (&self.atr[..length], &self.mask[..length])
+    }
+
     /// `None` when `atr` and `mask` differ in length or exceed 36 octets.
     #[must_use]
     pub fn new(atr: &[u8], mask: &[u8]) -> Option<Self> {

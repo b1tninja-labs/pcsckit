@@ -303,6 +303,28 @@ fn the_calls_pcsc_lite_lacks_say_so() {
         Err(unsupported)
     );
     assert_eq!(context.locate_cards_by_atr(&[], &mut []), Err(unsupported));
+    let mask = pcsckit::AtrMask::new(&[0x3B], &[0xFF]).expect("mask");
+    assert_eq!(context.list_cards(None, &[]), Err(unsupported));
+    assert_eq!(context.list_interfaces(c"card"), Err(unsupported));
+    assert_eq!(context.provider_id(c"card"), Err(unsupported));
+    assert_eq!(
+        context.card_type_provider_name(c"card", 2),
+        Err(unsupported)
+    );
+    assert_eq!(
+        context.set_card_type_provider_name(c"card", 2, c"p"),
+        Err(unsupported)
+    );
+    assert_eq!(
+        context.introduce_card_type(c"card", &mask, None, &[]),
+        Err(unsupported)
+    );
+    assert_eq!(context.forget_card_type(c"card"), Err(unsupported));
+    assert_eq!(context.reader_device_instance_id(c"r"), Err(unsupported));
+    assert_eq!(
+        context.list_readers_with_device_instance_id(c"d"),
+        Err(unsupported)
+    );
     assert_eq!(
         context.write_cache([0; 16], 0, c"name", &[]),
         Err(unsupported)

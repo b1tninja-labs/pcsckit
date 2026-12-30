@@ -34,7 +34,9 @@ pub use ffi::{
     release_context, set_attribute, status, transmit,
 };
 pub use system_only::{
-    add_reader_to_group, device_type_id, forget_reader, forget_reader_group, introduce_reader,
-    introduce_reader_group, locate_cards, locate_cards_by_atr, read_cache, reader_icon,
-    remove_reader_from_group, state, transmit_count, wait_for_service, write_cache,
+    add_reader_to_group, card_type_provider_name, device_type_id, forget_card_type, forget_reader,
+    forget_reader_group, introduce_card_type, introduce_reader, introduce_reader_group, list_cards,
+    list_interfaces, list_readers_with_device_instance_id, locate_cards, locate_cards_by_atr,
+    provider_id, read_cache, reader_device_instance_id, reader_icon, remove_reader_from_group,
+    set_card_type_provider_name, state, transmit_count, wait_for_service, write_cache,
 };

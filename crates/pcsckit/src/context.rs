@@ -8,7 +8,7 @@ use std::vec::Vec;
 use pcsckit_sys as sys;
 
 use crate::buffer::read_sized;
-use crate::names::{join, split};
+use crate::names::{first, join, split};
 use crate::{AtrMask, Card, Error, ProtocolMask, ReaderState, Scope, ShareMode};
 
 /// The handle, released when the last clone and the last card connected through it are gone.
@@ -188,6 +188,129 @@ impl Context {
     /// As [`introduce_reader_group`](Self::introduce_reader_group).
     pub fn remove_reader_from_group(&self, reader: &CStr, group: &CStr) -> Result<(), Error> {
         sys::remove_reader_from_group(self.handle(), reader, group).map_err(Error)
+    }
+
+    /// The names of the card types in the smart card database whose ATR `atr` matches, or any
+    /// when `None`, and that support every one of `interfaces` (`SCardListCards`, `WinSCard`
+    /// only; PC/SC Part 5 §3.2.3.2, `ListCardTypes`). `atr` is at most 33 octets. A GUID here and
+    /// below is its sixteen octets as they are in memory.
+    ///
+    /// # Errors
+    ///
+    /// The service's error, or [`Error::INVALID_PARAMETER`] for a longer `atr`.
+    pub fn list_cards(
+        &self,
+        atr: Option<&[u8]>,
+        interfaces: &[[u8; 16]],
+    ) -> Result<Vec<CString>, Error> {
+        list(read_sized(|names| {
+            sys::list_cards(self.handle(), atr, interfaces, names)
+        }))
+    }
+
+    /// The interfaces the card type `card` was introduced with (`SCardListInterfaces`, `WinSCard`
+    /// only; PC/SC Part 5 §3.2.3.2).
+    ///
+    /// # Errors
+    ///
+    /// The service's error.
+    pub fn list_interfaces(&self, card: &CStr) -> Result<Vec<[u8; 16]>, Error> {
+        read_sized(|interfaces| sys::list_interfaces(self.handle(), card, interfaces))
+    }
+
+    /// The primary service provider of the card type `card` (`SCardGetProviderId`, `WinSCard`
+    /// only; PC/SC Part 5 §3.2.3.2).
+    ///
+    /// # Errors
+    ///
+    /// The service's error.
+    pub fn provider_id(&self, card: &CStr) -> Result<[u8; 16], Error> {
+        sys::provider_id(self.handle(), card).map_err(Error)
+    }
+
+    /// The name of one of the providers of the card type `card`
+    /// (`SCardGetCardTypeProviderName`, `WinSCard` only). `provider` is `SCARD_PROVIDER_PRIMARY`
+    /// (1, the GUID as text), `..._CSP` (2) or `..._KSP` (3). `0x8000_0001`, which `winscard.h`
+    /// does not name, is where Windows keeps a card type's card module.
+    ///
+    /// # Errors
+    ///
+    /// The service's error: for a card type it does not know, `Error(2)` (`ERROR_FILE_NOT_FOUND`)
+    /// rather than [`Error::UNKNOWN_CARD`].
+    pub fn card_type_provider_name(&self, card: &CStr, provider: u32) -> Result<CString, Error> {
+        let name =
+            read_sized(|name| sys::card_type_provider_name(self.handle(), card, provider, name))?;
+        Ok(first(&name))
+    }
+
+    /// Names a provider of the card type `card` (`SCardSetCardTypeProviderName`, `WinSCard`
+    /// only), with `provider` as in [`card_type_provider_name`](Self::card_type_provider_name).
+    /// This changes the smart card database.
+    ///
+    /// # Errors
+    ///
+    /// The service's error; usually the caller needs rights over the database.
+    pub fn set_card_type_provider_name(
+        &self,
+        card: &CStr,
+        provider: u32,
+        name: &CStr,
+    ) -> Result<(), Error> {
+        sys::set_card_type_provider_name(self.handle(), card, provider, name).map_err(Error)
+    }
+
+    /// Adds the card type `card`, recognised by the Answer-to-Reset `atr`, to the smart card
+    /// database (`SCardIntroduceCardType`, `WinSCard` only; PC/SC Part 5 §3.2.2.2).
+    ///
+    /// # Errors
+    ///
+    /// As [`set_card_type_provider_name`](Self::set_card_type_provider_name).
+    pub fn introduce_card_type(
+        &self,
+        card: &CStr,
+        atr: &AtrMask,
+        primary_provider: Option<[u8; 16]>,
+        interfaces: &[[u8; 16]],
+    ) -> Result<(), Error> {
+        sys::introduce_card_type(self.handle(), card, atr, primary_provider, interfaces)
+            .map_err(Error)
+    }
+
+    /// Removes the card type `card` from the smart card database (`SCardForgetCardType`,
+    /// `WinSCard` only; PC/SC Part 5 §3.2.2.2).
+    ///
+    /// # Errors
+    ///
+    /// As [`set_card_type_provider_name`](Self::set_card_type_provider_name).
+    pub fn forget_card_type(&self, card: &CStr) -> Result<(), Error> {
+        sys::forget_card_type(self.handle(), card).map_err(Error)
+    }
+
+    /// The device instance identifier of the device behind `reader`
+    /// (`SCardGetReaderDeviceInstanceId`, `WinSCard` only).
+    ///
+    /// # Errors
+    ///
+    /// The service's error.
+    pub fn reader_device_instance_id(&self, reader: &CStr) -> Result<CString, Error> {
+        let instance =
+            read_sized(|instance| sys::reader_device_instance_id(self.handle(), reader, instance))?;
+        Ok(first(&instance))
+    }
+
+    /// The names of the readers of the device with the instance identifier `instance`
+    /// (`SCardListReadersWithDeviceInstanceId`, `WinSCard` only).
+    ///
+    /// # Errors
+    ///
+    /// The service's error.
+    pub fn list_readers_with_device_instance_id(
+        &self,
+        instance: &CStr,
+    ) -> Result<Vec<CString>, Error> {
+        list(read_sized(|names| {
+            sys::list_readers_with_device_instance_id(self.handle(), instance, names)
+        }))
     }
 
     /// Sets [`ReaderState::ATRMATCH`] in the entries of `readers` whose card is one of those

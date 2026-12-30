@@ -7,16 +7,16 @@ use crate::Error;
 
 /// Runs `call` with no buffer for the length needed, then with a buffer of that length. The data
 /// may grow between the two, so a buffer found too short is asked for again, twice.
-pub(crate) fn read_sized(
-    mut call: impl FnMut(Option<&mut [u8]>) -> Result<usize, u32>,
-) -> Result<Vec<u8>, Error> {
+pub(crate) fn read_sized<T: Clone + Default>(
+    mut call: impl FnMut(Option<&mut [T]>) -> Result<usize, u32>,
+) -> Result<Vec<T>, Error> {
     let mut tries = 0;
     loop {
         let needed = call(None).map_err(Error)?;
         if needed == 0 {
             return Ok(Vec::new());
         }
-        let mut data = vec![0; needed];
+        let mut data = vec![T::default(); needed];
         tries += 1;
         match call(Some(&mut data)).map_err(Error) {
             Ok(written) => {
@@ -66,7 +66,7 @@ mod tests {
     #[test]
     fn nothing_to_read_is_not_asked_twice() {
         let mut calls = 0;
-        let read = read_sized(|buffer| {
+        let read = read_sized(|buffer: Option<&mut [u8]>| {
             calls += 1;
             assert!(buffer.is_none());
             Ok(0)
