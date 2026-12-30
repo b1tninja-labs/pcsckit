@@ -1,8 +1,8 @@
 //! The calls a program relaying PC/SC needs, against a running service and a card. Ignored by
 //! default.
 //!
-//! Set `PCSCKIT_READER` as for `card.rs`. Some expect `pcsc-lite` and a virtual
-//! reader: run them one at a time.
+//! Set `PCSCKIT_READER` as for `card.rs`. These were written against `pcsc-lite` with vsmartcard's
+//! `vpcd`: run them one at a time.
 
 use std::ffi::{CStr, CString};
 use std::sync::mpsc;
@@ -17,8 +17,8 @@ use pcsckit::{
 /// SELECT of the PIV application (SP 800-73-5 Part 2).
 const SELECT: [u8; 17] = [0, 0xA4, 4, 0, 11, 0xA0, 0, 0, 3, 8, 0, 0, 0x10, 0, 1, 0, 0];
 
-/// `TAG_IFD_ATR` (`ifdhandler.h`), the attribute some drivers give the Answer-to-Reset under instead of
-/// `SCARD_ATTR_ATR_STRING`.
+/// `TAG_IFD_ATR` (`ifdhandler.h`), the attribute `vpcd` gives the Answer-to-Reset under. It does not
+/// know `SCARD_ATTR_ATR_STRING`.
 const IFD_ATR: u32 = 0x0303;
 
 fn context() -> Context {
@@ -244,7 +244,7 @@ fn a_direct_connection_controls_the_reader() {
     let mut card = context
         .connect(&name, ShareMode::Direct, ProtocolMask::UNDEFINED)
         .expect("direct connect");
-    // `GET_FEATURE_REQUEST` (PC/SC Part 10 §2.2): a virtual reader has no features.
+    // `GET_FEATURE_REQUEST` (PC/SC Part 10 §2.2): `vpcd` has no features.
     let mut features = [0; 256];
     let outcome = card.control(control_code(3400), &[], &mut features);
     assert!(matches!(outcome, Ok(0) | Err(_)), "{outcome:?}");

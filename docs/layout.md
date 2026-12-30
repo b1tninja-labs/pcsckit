@@ -5,6 +5,7 @@ member lives in `crates/<name>/` and inherits both with `workspace = true`. Add 
 directory under `crates/`.
 
 - Library code lives under `src/`; keep `lib.rs` to module declarations and re-exports.
+- `crates/pcsckit/examples/vpcd_card.rs` is the card the card tests use in CI, not a usage example.
 - Integration tests live in `tests/` and use only the public API. Unit tests sit beside the code in
   `#[cfg(test)]` modules.
 - Lints are configured in the manifest (`[lints]`), not with `#![...]` attributes scattered in files.
