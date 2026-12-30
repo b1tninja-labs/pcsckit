@@ -16,9 +16,30 @@ pub(crate) fn split(mut list: &[u8]) -> Vec<CString> {
     names
 }
 
+/// The string up to the first NUL, empty when there is none.
+pub(crate) fn first(bytes: &[u8]) -> CString {
+    CStr::from_bytes_until_nul(bytes)
+        .map(CStr::to_owned)
+        .unwrap_or_default()
+}
+
+/// The multi-string of `names`: each with its NUL, then an empty one. An empty name would end
+/// the list early, so it is left out.
+pub(crate) fn join(names: &[&CStr]) -> Vec<u8> {
+    let mut list = Vec::new();
+    for name in names.iter().filter(|name| !name.is_empty()) {
+        list.extend_from_slice(name.to_bytes_with_nul());
+    }
+    if list.is_empty() {
+        list.push(0);
+    }
+    list.push(0);
+    list
+}
+
 #[cfg(test)]
 mod tests {
-    use super::split;
+    use super::{first, join, split};
     use std::borrow::ToOwned;
 
     /// Constructed lists.
@@ -29,5 +50,17 @@ mod tests {
         assert_eq!(split(b"\0").len(), 0);
         assert_eq!(split(b"").len(), 0);
         assert_eq!(split(b"one\0cut"), [c"one".to_owned()]);
+    }
+
+    #[test]
+    fn a_string_ends_at_its_nul() {
+        assert_eq!(first(b"one\0two\0"), c"one".to_owned());
+        assert_eq!(first(b"cut"), c"".to_owned());
+    }
+
+    #[test]
+    fn a_joined_list_ends_in_two_nuls() {
+        assert_eq!(join(&[c"one", c"", c"two"]), b"one\0two\0\0");
+        assert_eq!(join(&[]), b"\0\0");
     }
 }

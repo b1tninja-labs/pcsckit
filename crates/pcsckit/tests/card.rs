@@ -10,7 +10,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use pcsckit::{Card, Disposition, Error, PinEntry, list_readers};
+use pcsckit::{Card, Disposition, Error, PinChange, PinEntry, list_readers};
 
 /// SELECT of the PIV application (SP 800-73-5 Part 2).
 const SELECT: [u8; 17] = [0, 0xA4, 4, 0, 11, 0xA0, 0, 0, 3, 8, 0, 0, 0x10, 0, 1, 0, 0];
@@ -124,7 +124,7 @@ fn leaving_the_card_keeps_the_pin_and_dropping_resets_it() {
     );
 }
 
-/// `vsmartcard`'s virtual reader has no keypad: the feature list is asked for and nothing is sent
+/// For a reader with no keypad, such as a virtual one: the feature list is asked for and nothing is sent
 /// to the card.
 #[test]
 #[ignore = "needs a PC/SC service and a card in a reader without a keypad"]
@@ -138,8 +138,17 @@ fn a_reader_without_a_keypad_says_so() {
         held.verify_on_reader(&entry, &verify, &mut response),
         Ok(None)
     );
+    let mut change = vec![0, 0x24, 0, 0x80, 16];
+    change.resize(21, 0xFF);
+    assert_eq!(
+        held.change_pin_on_reader(&PinChange::ascii(6, 8, 8), &change, &mut response),
+        Ok(None)
+    );
     let length = held.transmit(&SELECT, &mut response).expect("select");
     assert_eq!(status(&response[..length]), 0x9000);
+    held.end(Disposition::LeaveCard).expect("end");
+    assert_eq!(card.pin_properties(), Ok(None));
+    assert_eq!(card.reader_properties(), Ok(None));
 }
 
 #[test]

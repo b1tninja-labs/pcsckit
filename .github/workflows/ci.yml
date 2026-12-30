@@ -11,29 +11,59 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y libpcsclite-dev
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
       - run: cargo doc --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
+  card:
+    runs-on: ubuntu-latest
+    # Debian 13, so that pcsc-lite is 2.3.3: some card tests assert what that version does.
+    container: rust:trixie
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: pcsckit
+      # The card is a project of its own, and it builds against the checkout of cardkit beside it.
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/fakecard
+          ref: d1207233673a813a82bd4f4a6d0850dd6b1ac951
+          path: fakecard
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/cardkit
+          ref: c184288d725895cb01d994a0e990da6c2a108439
+          path: cardkit
+      - run: apt-get update && apt-get install -y --no-install-recommends pcscd vsmartcard-vpcd libpcsclite-dev yubico-piv-tool
+      - run: bash pcsckit/.github/card-tests.sh
+        env:
+          FAKECARD: ../fakecard
   msrv:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y libpcsclite-dev
-      - uses: dtolnay/rust-toolchain@1.85
-      # rust-toolchain.toml says stable and outranks the default the action sets; +toolchain outranks the file.
+      - run: rustup toolchain install 1.85 --profile minimal
+      # rust-toolchain.toml says stable and outranks the default toolchain; +toolchain outranks the file.
       - run: cargo +1.85 test
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      # The real service, with no reader: these two need no card.
+      - run: cargo test -p pcsckit --test context -- --ignored --test-threads=1 a_context_is_valid cancel_ends
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
+      - run: rustup toolchain install stable --profile minimal --component clippy
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
