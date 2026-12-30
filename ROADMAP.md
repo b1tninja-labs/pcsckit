@@ -27,6 +27,7 @@ with no card connected.
 | [ok] | A command crosses with protocol structures the caller gave, and the received protocol is written back | PC/SC Part 5 §3.2.5.2 | context::a_command_crosses_with_the_callers_protocol_structures |
 | [unread] | Extra octets of a protocol structure reaching a driver or coming back: their layout is unit tested, `pcsc-lite` writes none | `pcsclite.h` | ffi unit test |
 | [ok] | On `pcsc-lite` a status wait holds up other calls on its context and not on another | `pcsc-lite` 2.3.3, observed | context::a_wait_holds_up_other_calls_on_its_context_and_no_other |
+| [ok] | On `pcsc-lite` a transaction waiting for another on the same context does not hold up the card that has it | `pcsc-lite` 2.3.3, observed | context::a_second_transaction_on_one_context_does_not_stop_the_first |
 | [ok] | Reader groups are listed | PC/SC Part 5 §3.2.2.2 | context::a_context_is_valid_and_lists_its_groups |
 | [ok] | The calls `pcsc-lite` lacks return `UNSUPPORTED_FEATURE` | `pcsclite.h` | context::the_calls_pcsc_lite_lacks_say_so |
 | [ok] | `WinSCard`'s cache returns a fresh entry and says when one is missing or stale | `winscard.h` | winscard::the_cache_gives_back_what_was_written_while_it_is_fresh |

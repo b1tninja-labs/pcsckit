@@ -336,3 +336,42 @@ fn the_calls_pcsc_lite_lacks_say_so() {
     assert_eq!(card.transmit_count(), Err(unsupported));
     assert_eq!(pcsckit::wait_for_service(None), Err(unsupported));
 }
+
+#[test]
+#[ignore = "needs a PC/SC service, a reader and a card"]
+fn a_second_transaction_on_one_context_does_not_stop_the_first() {
+    let context = context();
+    let name = reader(&context);
+    let connect = || {
+        context
+            .connect(&name, ShareMode::Shared, Protocols::Any)
+            .expect("connect")
+    };
+    let (mut first, mut second) = (connect(), connect());
+    let (holding, held) = mpsc::channel();
+    let (go, gone) = mpsc::channel();
+    let (finished, finish) = mpsc::channel();
+    // Threads that are not joined here: one that never returns fails the test instead of hanging it.
+    thread::spawn(move || {
+        first.begin_transaction().expect("first transaction");
+        holding.send(()).unwrap();
+        gone.recv().unwrap();
+        let status = select(&mut first);
+        let ended = first.end_transaction(Disposition::LeaveCard);
+        // The card goes back too: dropping it would reset it under the waiter.
+        finished.send((status, ended, first)).unwrap();
+    });
+    held.recv().unwrap();
+    let waiter = thread::spawn(move || {
+        second.begin_transaction()?;
+        second.end_transaction(Disposition::LeaveCard)
+    });
+    thread::sleep(Duration::from_secs(1));
+    assert!(!waiter.is_finished(), "the second did not wait");
+    go.send(()).unwrap();
+    let (status, ended, _first) = finish
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the first transaction is stuck behind the second");
+    assert_eq!((status, ended), (Ok(0x9000), Ok(())));
+    assert_eq!(waiter.join().unwrap(), Ok(()));
+}

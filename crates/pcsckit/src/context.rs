@@ -30,6 +30,9 @@ impl Drop for Handle {
 /// in [`get_status_change`](Self::get_status_change), any other call on this context, or on a
 /// [`Card`] connected through it, waits for that to end. Give a long wait a context of its own.
 /// `WinSCard` answers the other calls at once.
+///
+/// A transaction waiting for another to end is not such a call: on `pcsc-lite` 2.3.3 the card that
+/// holds the transaction goes on working, on the same context too.
 #[derive(Clone)]
 pub struct Context(pub(crate) Arc<Handle>);
 
