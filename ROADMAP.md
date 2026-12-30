@@ -50,3 +50,5 @@ with no card connected.
 | [unread] | macOS: the `PCSC` framework, declarations from the headers of SDK 26.5; no card or reader has been used | the framework's `pcsclite.h` | the `macos` job, ffi unit test |
 | [unread] | Control codes on macOS follow `pcsc-lite`'s `reader.h`; the framework has no such header, so keypad features there are unproven | pcsc-lite `reader.h` | none |
 | [unread] | CI runs the card tests against `fakecard`: the job passed on 2026-12-29; it has not been seen to fail | none | the `card` job |
+| [ok] | The `cli` feature's argument parsing and change reports | none | pcsckit binary unit tests |
+| [unread] | `pcsckit readers`, `atr` and `send` against a card: passed in the card script locally; `watch` was tried by hand and has no test | none | `.github/card-tests.sh` |

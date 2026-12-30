@@ -14,3 +14,12 @@ workspace = true
 [dependencies]
 # The system calls, with the workspace's only unsafe code.
 pcsckit-sys = { path = "../pcsckit-sys" }
+
+[features]
+# The `pcsckit` command-line program. The library is the same with or without it.
+cli = []
+
+[[bin]]
+name = "pcsckit"
+path = "src/bin/pcsckit.rs"
+required-features = ["cli"]

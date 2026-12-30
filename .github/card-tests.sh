@@ -45,3 +45,10 @@ piv -a verify-pin -P "$PCSCKIT_TEST_PIN" -a selfsign -s 9a -S /CN=pcsckit-test/ 
 piv -k"$key" -a import-certificate -s 9a -i "$work/cert.pem" || { cat "$work/piv.log"; fail; }
 
 "${tests[@]}" --no-fail-fast -- --include-ignored --test-threads=1 || fail
+
+# The command-line program against the same card: listing, the Answer-to-Reset and SELECT of the PIV application.
+cli() { cargo run -q -p pcsckit --features cli -- "$@"; }
+cli readers | grep -qF "$PCSCKIT_READER"$'\tcard' || fail
+cli atr "$PCSCKIT_READER" | grep -q '^3B' || fail
+cli send "$PCSCKIT_READER" '00A404000BA000000308000010000100' | grep -q '90 00$' || fail
+echo "the command-line program: ok"

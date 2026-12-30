@@ -18,6 +18,15 @@ implements its `Transmit` trait over this crate behind its `pcsc` feature, which
 
 Building on Debian needs `libpcsclite-dev`; macOS needs only the SDK. Not published to crates.io. Minimum Rust: 1.85.
 
+## Command line
+
+The `cli` feature builds a `pcsckit` program, with no third-party code either:
+
+    cargo run -p pcsckit --features cli -- readers
+
+It has `readers`, `atr <reader>`, `send <reader> <hex>...` and `watch`. `send` sends exactly the octets given, and leaves
+the card unreset when it disconnects.
+
 ## Test
 
     cargo test
