@@ -18,6 +18,30 @@ jobs:
       - run: cargo doc --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
+  card:
+    runs-on: ubuntu-latest
+    # Debian 13, so that pcsc-lite is 2.3.3: some card tests assert what that version does.
+    container: rust:trixie
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: pcsckit
+      # The card is a project of its own, and it builds against the checkout of cardkit beside it.
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/fakecard
+          ref: d1207233673a813a82bd4f4a6d0850dd6b1ac951
+          path: fakecard
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/cardkit
+          ref: c184288d725895cb01d994a0e990da6c2a108439
+          path: cardkit
+      - run: apt-get update && apt-get install -y --no-install-recommends pcscd vsmartcard-vpcd libpcsclite-dev yubico-piv-tool
+      - run: bash pcsckit/.github/card-tests.sh
+        env:
+          FAKECARD: ../fakecard
   msrv:
     runs-on: ubuntu-latest
     steps:

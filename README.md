@@ -22,10 +22,14 @@ Building on Debian needs `libpcsclite-dev`; macOS needs only the SDK. Not publis
 
     cargo test
 
-The card tests are ignored by default and need a PC/SC service, a reader and a card; CI does not run them.
+The card tests are ignored by default and need a PC/SC service, a reader and a card. CI runs them on Linux with
+`.github/card-tests.sh`: `pcscd`, vsmartcard's `vpcd` reader and, as the card,
+[fakecard](https://github.com/b1tninja-labs/fakecard). The script needs root and no `pcscd` already running (Debian:
+`pcscd`, `vsmartcard-vpcd`, `libpcsclite-dev`, `yubico-piv-tool`), and checkouts of `fakecard` and `cardkit` beside
+this one. With a card of your own:
 
-    PCSCKIT_READER="<reader name>" cargo test -p pcsckit --test card -- --ignored --test-threads=1
+    PCSCKIT_READER="Virtual PCD 00 00" cargo test -p pcsckit --test card -- --ignored --test-threads=1
 
 `PCSCKIT_TEST_PIN` adds the test that verifies a PIN; set it only for a test card. The `context` tests take the same
-variable; some of them expect `pcsc-lite` and a reader with no control codes. On Windows, `cargo test -p pcsckit --test winscard -- --ignored`
+variable and are written for `pcsc-lite` with `vpcd`. On Windows, `cargo test -p pcsckit --test winscard -- --ignored`
 needs no card.
