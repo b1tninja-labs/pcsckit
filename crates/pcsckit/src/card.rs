@@ -158,6 +158,8 @@ impl Card {
     }
 
     /// The value of the reader or card attribute `id`, one of `SCARD_ATTR_*` (`SCardGetAttrib`).
+    /// The octets are the service's or driver's, unconverted: of the Windows name attributes, the
+    /// `_W` ones are UTF-16 and the `_A` ones are in the ANSI code page (`winsmcrd.h`).
     ///
     /// # Errors
     ///

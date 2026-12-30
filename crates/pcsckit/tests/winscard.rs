@@ -37,6 +37,30 @@ fn the_cache_gives_back_what_was_written_while_it_is_fresh() {
     );
 }
 
+/// The lookup name is one of the strings that cross as UTF-16.
+#[test]
+#[ignore = "needs the Windows smart card service"]
+fn a_name_outside_ascii_crosses_as_utf_16() {
+    let context = context();
+    assert_eq!(wait_for_service(Some(Duration::from_secs(10))), Ok(()));
+    let mut card = *b"pcsckit-wide\0\0\0\0";
+    card[12..].copy_from_slice(&std::process::id().to_le_bytes());
+    // Two, three and four octets of UTF-8 each.
+    let name = c"pcsckit-\u{e9}-\u{65e5}-\u{1f0a1}";
+    context.write_cache(card, 1, name, b"wide").expect("write");
+    assert_eq!(context.read_cache(card, 1, name).expect("read"), b"wide");
+    // Another name, though a conversion that lost what is outside ASCII would call it the same.
+    assert_eq!(
+        context.read_cache(card, 1, c"pcsckit-\u{e8}-\u{672c}-\u{1f0a2}"),
+        Err(Error::CACHE_ITEM_NOT_FOUND)
+    );
+    // The `A` functions take any octets; the conversion to UTF-16 does not.
+    assert_eq!(
+        context.read_cache(card, 1, c"pcsckit-\xE9"),
+        Err(Error(0x8010_0004))
+    );
+}
+
 #[test]
 #[ignore = "needs the Windows smart card service"]
 fn a_card_name_nobody_introduced_is_unknown() {

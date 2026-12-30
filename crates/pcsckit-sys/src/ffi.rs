@@ -2,9 +2,11 @@
 //! pointers that come from a live reference or slice, with the length taken from that same slice.
 #![allow(unsafe_code)]
 
-use std::ffi::{CStr, c_char, c_void};
-use std::marker::PhantomData;
+use std::ffi::{CStr, c_void};
 use std::ptr;
+
+#[cfg(windows)]
+use crate::wide;
 
 /// `LONG`, `DWORD` and the handle types: 32-bit values and pointer-sized handles on Windows, C
 /// `long` on Linux (`wintypes.h`, `pcsclite.h`).
@@ -35,23 +37,149 @@ pub(crate) use types::{Dword, Long};
 pub const STATE_ATR_SIZE: usize = if cfg!(windows) { 36 } else { 33 };
 
 /// `ERROR_INSUFFICIENT_BUFFER`'s PC/SC twin, `SCARD_E_INSUFFICIENT_BUFFER`.
-const INSUFFICIENT_BUFFER: u32 = 0x8010_0008;
+pub(crate) const INSUFFICIENT_BUFFER: u32 = 0x8010_0008;
 
 /// `SCARD_E_INVALID_PARAMETER`.
 pub(crate) const INVALID_PARAMETER: u32 = 0x8010_0004;
 
-/// `SCARD_READERSTATE` (`SCARD_READERSTATEA`): one reader in a status change or card search.
+/// The character of the names the system takes: UTF-16 on Windows, where the `W` functions are
+/// called.
+#[cfg(windows)]
+pub(crate) type Char = u16;
+/// The character of the names the system takes.
+#[cfg(not(windows))]
+pub(crate) type Char = std::ffi::c_char;
+
+/// `name` as the system takes it, kept alive by the caller for as long as the pointer is used.
 ///
-/// The fields are private so that the name stays the live, NUL-terminated string it was made from.
+/// # Errors
+///
+/// On Windows, `SCARD_E_INVALID_PARAMETER` when `name` is not UTF-8.
+#[cfg(windows)]
+pub(crate) fn system_name(name: &CStr) -> Result<Vec<u16>, u32> {
+    wide::name(name)
+}
+/// `name` as the system takes it: as it is.
+#[cfg(not(windows))]
+#[allow(clippy::unnecessary_wraps)]
+pub(crate) fn system_name(name: &CStr) -> Result<&CStr, u32> {
+    Ok(name)
+}
+
+/// The multi-string `list` as the system takes it.
+///
+/// # Errors
+///
+/// `SCARD_E_INVALID_PARAMETER` when `list` does not end in two NULs, or on Windows is not UTF-8.
+#[cfg(windows)]
+pub(crate) fn system_list(list: &[u8]) -> Result<Vec<u16>, u32> {
+    wide::list(multi_string(list)?)
+}
+/// The multi-string `list` as the system takes it: as it is.
+#[cfg(not(windows))]
+pub(crate) fn system_list(list: &[u8]) -> Result<&[Char], u32> {
+    let list = multi_string(list)?;
+    // SAFETY: `c_char` has the size and alignment of `u8`, and the length is the same.
+    Ok(unsafe { std::slice::from_raw_parts(list.as_ptr().cast(), list.len()) })
+}
+
+/// Has `call` write a multi-string of names, and gives it to the caller in `names` as bytes. `call`
+/// takes a buffer and its length in characters, null and zero to ask for the length. Returns what
+/// `call` did and the length in bytes written, or with no buffer the room to offer.
+#[cfg(not(windows))]
+fn names_out(
+    names: Option<&mut [u8]>,
+    call: impl FnOnce(*mut Char, *mut Dword) -> Result<(), u32>,
+) -> (Result<(), u32>, usize) {
+    let capacity = names.as_ref().map(|names| names.len());
+    let (pointer, mut size) = output::<Char>(names);
+    let result = call(pointer, &raw mut size);
+    let needed = usize::try_from(size).unwrap_or(usize::MAX);
+    (
+        result,
+        capacity.map_or(needed, |capacity| needed.min(capacity)),
+    )
+}
+/// As above, from UTF-16 to UTF-8. With no buffer the room to offer is the most the names can take,
+/// and a buffer is only sure to do when it is that large.
+#[cfg(windows)]
+fn names_out(
+    names: Option<&mut [u8]>,
+    call: impl FnOnce(*mut Char, *mut Dword) -> Result<(), u32>,
+) -> (Result<(), u32>, usize) {
+    let Some(names) = names else {
+        let mut size = 0;
+        let result = call(ptr::null_mut(), &raw mut size);
+        let needed = usize::try_from(size).unwrap_or(usize::MAX);
+        return (result, wide::utf8_room(needed));
+    };
+    let mut units = vec![0; wide::units_for(names.len())];
+    let mut size = length(units.len());
+    let outcome = call(units.as_mut_ptr(), &raw mut size)
+        .and_then(|()| wide::utf8_into(&units[..written(size, units.len())], names));
+    match outcome {
+        Ok(count) => (Ok(()), count),
+        Err(status) => (Err(status), 0),
+    }
+}
+
+/// `SCARD_READERSTATE` (`SCARD_READERSTATEW` on Windows).
 #[repr(C)]
-pub struct ReaderState<'a> {
-    name: *const c_char,
+pub(crate) struct RawState {
+    name: *const Char,
     user_data: *mut c_void,
     current: Dword,
     event: Dword,
     atr_length: Dword,
     atr: [u8; STATE_ATR_SIZE],
-    borrowed: PhantomData<&'a CStr>,
+}
+
+/// One reader in a status change or card search.
+///
+/// The system's structure is built from it for each call, so that the name it points to is one that
+/// lives as long as the call.
+pub struct ReaderState<'a> {
+    name: &'a CStr,
+    current: Dword,
+    event: Dword,
+    atr_length: Dword,
+    atr: [u8; STATE_ATR_SIZE],
+}
+
+/// Builds the system's structures for `states`, has `call` use them and copies back what it wrote,
+/// whether or not it succeeded.
+///
+/// # Errors
+///
+/// The status `call` returns, or without calling it that of a name [`system_name`] rejects.
+pub(crate) fn with_states(
+    states: &mut [ReaderState<'_>],
+    call: impl FnOnce(&mut [RawState]) -> Long,
+) -> Result<(), u32> {
+    let names = states
+        .iter()
+        .map(|state| system_name(state.name))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut raw: Vec<RawState> = states
+        .iter()
+        .zip(&names)
+        .map(|(state, name)| RawState {
+            name: name.as_ptr(),
+            user_data: ptr::null_mut(),
+            current: state.current,
+            event: state.event,
+            atr_length: state.atr_length,
+            atr: state.atr,
+        })
+        .collect();
+    let result = code(call(&mut raw));
+    for (state, raw) in states.iter_mut().zip(raw) {
+        state.current = raw.current;
+        state.event = raw.event;
+        state.atr_length = raw.atr_length;
+        state.atr = raw.atr;
+    }
+    result
 }
 
 impl<'a> ReaderState<'a> {
@@ -85,22 +213,18 @@ impl<'a> ReaderState<'a> {
     #[must_use]
     pub fn new(name: &'a CStr, current: u32) -> Self {
         Self {
-            name: name.as_ptr(),
-            user_data: ptr::null_mut(),
+            name,
             current: Dword::from(current),
             event: 0,
             atr_length: 0,
             atr: [0; STATE_ATR_SIZE],
-            borrowed: PhantomData,
         }
     }
 
     /// The reader's name.
     #[must_use]
     pub fn name(&self) -> &'a CStr {
-        // SAFETY: `name` came from the `&'a CStr` given to `new` and nothing writes it: the service
-        // is given the name as input only.
-        unsafe { CStr::from_ptr(self.name) }
+        self.name
     }
 
     /// `dwCurrentState`.
@@ -197,20 +321,20 @@ system! {
     fn release = "SCardReleaseContext" / "SCardReleaseContext" (context: Handle);
     fn valid = "SCardIsValidContext" / "SCardIsValidContext" (context: Handle);
     fn stop = "SCardCancel" / "SCardCancel" (context: Handle);
-    fn groups = "SCardListReaderGroupsA" / "SCardListReaderGroups"
-        (context: Handle, names: *mut c_char, length: *mut Dword);
-    fn status_change = "SCardGetStatusChangeA" / "SCardGetStatusChange"
-        (context: Handle, timeout: Dword, states: *mut ReaderState<'_>, count: Dword);
+    fn groups = "SCardListReaderGroupsW" / "SCardListReaderGroups"
+        (context: Handle, names: *mut Char, length: *mut Dword);
+    fn status_change = "SCardGetStatusChangeW" / "SCardGetStatusChange"
+        (context: Handle, timeout: Dword, states: *mut RawState, count: Dword);
     fn reopen = "SCardReconnect" / "SCardReconnect"
         (card: Handle, share: Dword, protocols: Dword, initialization: Dword, active: *mut Dword);
     fn attribute = "SCardGetAttrib" / "SCardGetAttrib"
         (card: Handle, id: Dword, value: *mut u8, length: *mut Dword);
     fn change_attribute = "SCardSetAttrib" / "SCardSetAttrib"
         (card: Handle, id: Dword, value: *const u8, length: Dword);
-    fn readers = "SCardListReadersA" / "SCardListReaders"
-        (context: Handle, groups: *const c_char, names: *mut c_char, length: *mut Dword);
-    fn open = "SCardConnectA" / "SCardConnect"
-        (context: Handle, reader: *const c_char, share: Dword, protocols: Dword,
+    fn readers = "SCardListReadersW" / "SCardListReaders"
+        (context: Handle, groups: *const Char, names: *mut Char, length: *mut Dword);
+    fn open = "SCardConnectW" / "SCardConnect"
+        (context: Handle, reader: *const Char, share: Dword, protocols: Dword,
          card: *mut Handle, active: *mut Dword);
     fn close = "SCardDisconnect" / "SCardDisconnect" (card: Handle, disposition: Dword);
     fn begin = "SCardBeginTransaction" / "SCardBeginTransaction" (card: Handle);
@@ -218,8 +342,8 @@ system! {
     fn exchange = "SCardTransmit" / "SCardTransmit"
         (card: Handle, send_pci: *const IoRequest, send: *const u8, send_length: Dword,
          receive_pci: *mut IoRequest, receive: *mut u8, receive_length: *mut Dword);
-    fn card_status = "SCardStatusA" / "SCardStatus"
-        (card: Handle, names: *mut c_char, names_length: *mut Dword, state: *mut Dword,
+    fn card_status = "SCardStatusW" / "SCardStatus"
+        (card: Handle, names: *mut Char, names_length: *mut Dword, state: *mut Dword,
          protocol: *mut Dword, atr: *mut u8, atr_length: *mut Dword);
     fn command = "SCardControl" / "SCardControl"
         (card: Handle, code: Dword, send: *const c_void, send_length: Dword,
@@ -300,9 +424,9 @@ pub(crate) fn output<T>(buffer: Option<&mut [u8]>) -> (*mut T, Dword) {
 }
 
 /// A PC/SC "multi-string" must end in two NULs, or the service reads past it.
-pub(crate) fn multi_string(list: &[u8]) -> Result<*const c_char, u32> {
+fn multi_string(list: &[u8]) -> Result<&[u8], u32> {
     if list.ends_with(&[0, 0]) {
-        Ok(list.as_ptr().cast())
+        Ok(list)
     } else {
         Err(INVALID_PARAMETER)
     }
@@ -363,10 +487,11 @@ pub fn cancel(context: Handle) -> Result<(), u32> {
 ///
 /// The service's status code.
 pub fn list_reader_groups(context: Handle, names: Option<&mut [u8]>) -> Result<usize, u32> {
-    let (pointer, mut size) = output::<c_char>(names);
-    // SAFETY: `pointer` is null, asking for the size, or points at `size` writable bytes.
-    code(unsafe { groups(context, pointer, &raw mut size) })?;
-    Ok(usize::try_from(size).unwrap_or(usize::MAX))
+    let (result, length) = names_out(names, |pointer, size| {
+        // SAFETY: `pointer` is null, asking for the size, or points at `size` writable characters.
+        code(unsafe { groups(context, pointer, size) })
+    });
+    result.map(|()| length)
 }
 
 /// `SCardListReaders` for `wanted` groups, a multi-string, or every group when `None`. With
@@ -382,15 +507,17 @@ pub fn list_readers(
     wanted: Option<&[u8]>,
     names: Option<&mut [u8]>,
 ) -> Result<usize, u32> {
-    let wanted = match wanted {
-        Some(list) => multi_string(list)?,
+    let wanted = wanted.map(system_list).transpose()?;
+    let wanted = match &wanted {
+        Some(list) => list.as_ptr(),
         None => ptr::null(),
     };
-    let (pointer, mut size) = output::<c_char>(names);
-    // SAFETY: `wanted` is null or ends in two NULs; `pointer` is null or points at `size` writable
-    // bytes.
-    code(unsafe { readers(context, wanted, pointer, &raw mut size) })?;
-    Ok(usize::try_from(size).unwrap_or(usize::MAX))
+    let (result, length) = names_out(names, |pointer, size| {
+        // SAFETY: `wanted` is null or points at a list, alive here, that ends in two NULs;
+        // `pointer` is null or points at `size` writable characters.
+        code(unsafe { readers(context, wanted, pointer, size) })
+    });
+    result.map(|()| length)
 }
 
 /// `SCardGetStatusChange`: waits up to `timeout` milliseconds (`0xFFFF_FFFF` is for ever) until a
@@ -404,9 +531,11 @@ pub fn get_status_change(
     timeout: u32,
     states: &mut [ReaderState<'_>],
 ) -> Result<(), u32> {
-    let count = length(states.len());
-    // SAFETY: `states` holds `count` structures of the C layout, each naming a live string.
-    code(unsafe { status_change(context, Dword::from(timeout), states.as_mut_ptr(), count) })
+    with_states(states, |raw| {
+        let count = length(raw.len());
+        // SAFETY: `raw` holds `count` structures of the C layout, each naming a live string.
+        unsafe { status_change(context, Dword::from(timeout), raw.as_mut_ptr(), count) }
+    })
 }
 
 /// `SCardConnect`. Returns the card handle and the active protocol.
@@ -420,6 +549,7 @@ pub fn connect(
     share: u32,
     protocols: u32,
 ) -> Result<(Handle, u32), u32> {
+    let reader = system_name(reader)?;
     let mut card = 0;
     let mut active = 0;
     // SAFETY: `reader` is NUL-terminated and both outputs are live locals.
@@ -587,32 +717,32 @@ pub struct Status {
 ///
 /// The service's status code, among them `SCARD_E_INSUFFICIENT_BUFFER` when `names` is too short.
 pub fn status(card: Handle, names: Option<&mut [u8]>, atr: &mut [u8]) -> Result<Status, u32> {
-    let capacity = names.as_ref().map(|names| names.len());
-    let (pointer, mut names_length) = output::<c_char>(names);
+    let asking = names.is_none();
     let mut state = 0;
     let mut protocol = 0;
     let mut atr_length = length(atr.len());
-    // SAFETY: `pointer` is null, with a zero length, or points at `names_length` writable bytes;
-    // `atr` is passed with its own length and the other outputs are live locals.
-    let result = code(unsafe {
-        card_status(
-            card,
-            pointer,
-            &raw mut names_length,
-            &raw mut state,
-            &raw mut protocol,
-            atr.as_mut_ptr(),
-            &raw mut atr_length,
-        )
+    let (result, names_length) = names_out(names, |pointer, size| {
+        // SAFETY: `pointer` is null, with a zero length, or points at `size` writable characters;
+        // `atr` is passed with its own length and the other outputs are live locals.
+        code(unsafe {
+            card_status(
+                card,
+                pointer,
+                size,
+                &raw mut state,
+                &raw mut protocol,
+                atr.as_mut_ptr(),
+                &raw mut atr_length,
+            )
+        })
     });
     match result {
         // Asking with no buffer: some versions of the service call that too short.
-        Err(INSUFFICIENT_BUFFER) if capacity.is_none() => {}
+        Err(INSUFFICIENT_BUFFER) if asking => {}
         other => other?,
     }
-    let needed = usize::try_from(names_length).unwrap_or(usize::MAX);
     Ok(Status {
-        names_length: capacity.map_or(needed, |capacity| needed.min(capacity)),
+        names_length,
         state: narrow(state),
         protocol: narrow(protocol),
         atr_length: written(atr_length, atr.len()),
@@ -645,7 +775,102 @@ pub fn set_attribute(card: Handle, id: u32, value: &[u8]) -> Result<(), u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Dword, IoRequest, length, pci};
+    use super::{Char, Dword, IoRequest, RawState, ReaderState, length, pci, with_states};
+
+    /// The name a structure points to, up to its NUL.
+    fn named(state: &RawState) -> Vec<Char> {
+        (0..256)
+            // SAFETY: the name is NUL-terminated and alive during the call that is reading it.
+            .map(|at| unsafe { *state.name.add(at) })
+            .take_while(|&unit| unit != 0)
+            .collect()
+    }
+
+    #[test]
+    fn each_call_is_given_the_names_and_what_it_wrote_comes_back() {
+        let mut states = [
+            ReaderState::new(c"one", 1),
+            ReaderState::new(c"lecteur \u{e9}", 2),
+        ];
+        let result = with_states(&mut states, |raw| {
+            #[cfg(windows)]
+            let expected: Vec<Char> = "lecteur \u{e9}".encode_utf16().collect();
+            #[cfg(not(windows))]
+            let expected: Vec<Char> = c"lecteur \u{e9}"
+                .to_bytes()
+                .iter()
+                .map(|&byte| Char::from_ne_bytes([byte]))
+                .collect();
+            assert_eq!(named(&raw[1]), expected);
+            assert_eq!(raw[1].current, 2);
+            raw[1].event = 0x22;
+            raw[1].atr_length = 2;
+            raw[1].atr[..2].copy_from_slice(&[0x3B, 0x80]);
+            // A failure, after which the entries still say what was wrong with each.
+            -1
+        });
+        assert_eq!(result, Err(u32::MAX));
+        assert_eq!(states[1].event_state(), 0x22);
+        assert_eq!(states[1].atr(), [0x3B, 0x80]);
+        assert_eq!(states[1].current_state(), 2);
+        assert_eq!(states[0].event_state(), 0);
+        assert_eq!(states[0].name(), c"one");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_reader_state_is_laid_out_as_the_header_has_it() {
+        assert_eq!(
+            std::mem::offset_of!(RawState, atr),
+            2 * size_of::<usize>() + 12
+        );
+        assert_eq!(
+            size_of::<RawState>(),
+            if size_of::<usize>() == 8 { 64 } else { 56 }
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_name_that_is_not_utf_8_is_refused_before_the_call() {
+        let mut states = [ReaderState::new(c"\xE9", 0)];
+        let result = with_states(&mut states, |_| panic!("called"));
+        assert_eq!(result, Err(super::INVALID_PARAMETER));
+    }
+
+    /// A service that writes `list`, or says how long it is.
+    #[cfg(windows)]
+    fn service(list: &str) -> impl FnOnce(*mut Char, *mut Dword) -> Result<(), u32> {
+        let units: Vec<u16> = list.encode_utf16().collect();
+        move |pointer, size| {
+            // SAFETY: `size` is live, and `pointer`, when not null, has room for `*size` units.
+            unsafe {
+                if !pointer.is_null() {
+                    if (*size as usize) < units.len() {
+                        return Err(super::INSUFFICIENT_BUFFER);
+                    }
+                    std::ptr::copy_nonoverlapping(units.as_ptr(), pointer, units.len());
+                }
+                *size = length(units.len());
+            }
+            Ok(())
+        }
+    }
+
+    /// Characters of three octets each, the most one unit can take.
+    #[cfg(windows)]
+    #[test]
+    fn the_room_asked_for_holds_the_longest_names() {
+        let list = "\u{65e5}\u{672c}\0\0";
+        let (result, room) = super::names_out(None, service(list));
+        assert_eq!(result, Ok(()));
+        let mut names = vec![0xFF; room];
+        let (result, written) = super::names_out(Some(&mut names), service(list));
+        assert_eq!(result, Ok(()));
+        assert_eq!(&names[..written], list.as_bytes());
+        let (result, written) = super::names_out(Some(&mut [0; 3]), service(list));
+        assert_eq!((result, written), (Err(super::INSUFFICIENT_BUFFER), 0));
+    }
 
     #[test]
     fn no_length_is_the_request_to_allocate() {

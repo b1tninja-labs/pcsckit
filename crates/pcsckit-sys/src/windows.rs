@@ -2,10 +2,11 @@
 //! and reader properties. `pcsc-lite` exports none of them.
 #![allow(unsafe_code)]
 
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CStr, c_void};
 
 use crate::ffi::{
-    AtrMask, Dword, Handle, Long, ReaderState, code, length, multi_string, narrow, output, written,
+    AtrMask, Dword, Handle, Long, RawState, ReaderState, code, length, narrow, output, system_list,
+    system_name, with_states, written,
 };
 
 /// A `UUID`: 16 octets, aligned as the `DWORD` it starts with.
@@ -14,31 +15,26 @@ struct Uuid([u8; 16]);
 
 #[link(name = "winscard")]
 unsafe extern "system" {
-    #[link_name = "SCardIntroduceReaderGroupA"]
-    fn introduce_group(context: Handle, group: *const c_char) -> Long;
-    #[link_name = "SCardForgetReaderGroupA"]
-    fn forget_group(context: Handle, group: *const c_char) -> Long;
-    #[link_name = "SCardIntroduceReaderA"]
-    fn introduce(context: Handle, reader: *const c_char, device: *const c_char) -> Long;
-    #[link_name = "SCardForgetReaderA"]
-    fn forget(context: Handle, reader: *const c_char) -> Long;
-    #[link_name = "SCardAddReaderToGroupA"]
-    fn add_to_group(context: Handle, reader: *const c_char, group: *const c_char) -> Long;
-    #[link_name = "SCardRemoveReaderFromGroupA"]
-    fn remove_from_group(context: Handle, reader: *const c_char, group: *const c_char) -> Long;
-    #[link_name = "SCardLocateCardsA"]
-    fn locate(
-        context: Handle,
-        cards: *const c_char,
-        states: *mut ReaderState<'_>,
-        count: Dword,
-    ) -> Long;
-    #[link_name = "SCardLocateCardsByATRA"]
+    #[link_name = "SCardIntroduceReaderGroupW"]
+    fn introduce_group(context: Handle, group: *const u16) -> Long;
+    #[link_name = "SCardForgetReaderGroupW"]
+    fn forget_group(context: Handle, group: *const u16) -> Long;
+    #[link_name = "SCardIntroduceReaderW"]
+    fn introduce(context: Handle, reader: *const u16, device: *const u16) -> Long;
+    #[link_name = "SCardForgetReaderW"]
+    fn forget(context: Handle, reader: *const u16) -> Long;
+    #[link_name = "SCardAddReaderToGroupW"]
+    fn add_to_group(context: Handle, reader: *const u16, group: *const u16) -> Long;
+    #[link_name = "SCardRemoveReaderFromGroupW"]
+    fn remove_from_group(context: Handle, reader: *const u16, group: *const u16) -> Long;
+    #[link_name = "SCardLocateCardsW"]
+    fn locate(context: Handle, cards: *const u16, states: *mut RawState, count: Dword) -> Long;
+    #[link_name = "SCardLocateCardsByATRW"]
     fn locate_by_atr(
         context: Handle,
         masks: *const AtrMask,
         mask_count: Dword,
-        states: *mut ReaderState<'_>,
+        states: *mut RawState,
         count: Dword,
     ) -> Long;
     #[link_name = "SCardState"]
@@ -51,28 +47,28 @@ unsafe extern "system" {
     ) -> Long;
     #[link_name = "SCardGetTransmitCount"]
     fn count_transmits(card: Handle, count: *mut Dword) -> Long;
-    #[link_name = "SCardReadCacheA"]
+    #[link_name = "SCardReadCacheW"]
     fn read(
         context: Handle,
         card: *mut Uuid,
         freshness: Dword,
-        name: *mut c_char,
+        name: *mut u16,
         data: *mut u8,
         length: *mut Dword,
     ) -> Long;
-    #[link_name = "SCardWriteCacheA"]
+    #[link_name = "SCardWriteCacheW"]
     fn write(
         context: Handle,
         card: *mut Uuid,
         freshness: Dword,
-        name: *mut c_char,
+        name: *mut u16,
         data: *const u8,
         length: Dword,
     ) -> Long;
-    #[link_name = "SCardGetReaderIconA"]
-    fn icon(context: Handle, reader: *const c_char, icon: *mut u8, length: *mut Dword) -> Long;
-    #[link_name = "SCardGetDeviceTypeIdA"]
-    fn device_type(context: Handle, reader: *const c_char, id: *mut Dword) -> Long;
+    #[link_name = "SCardGetReaderIconW"]
+    fn icon(context: Handle, reader: *const u16, icon: *mut u8, length: *mut Dword) -> Long;
+    #[link_name = "SCardGetDeviceTypeIdW"]
+    fn device_type(context: Handle, reader: *const u16, id: *mut Dword) -> Long;
     #[link_name = "SCardAccessStartedEvent"]
     fn started_event() -> *mut c_void;
     #[link_name = "SCardReleaseStartedEvent"]
@@ -91,6 +87,7 @@ unsafe extern "system" {
 ///
 /// The service's status code.
 pub fn introduce_reader_group(context: Handle, group: &CStr) -> Result<(), u32> {
+    let group = system_name(group)?;
     // SAFETY: `group` is NUL-terminated.
     code(unsafe { introduce_group(context, group.as_ptr()) })
 }
@@ -101,6 +98,7 @@ pub fn introduce_reader_group(context: Handle, group: &CStr) -> Result<(), u32> 
 ///
 /// The service's status code.
 pub fn forget_reader_group(context: Handle, group: &CStr) -> Result<(), u32> {
+    let group = system_name(group)?;
     // SAFETY: `group` is NUL-terminated.
     code(unsafe { forget_group(context, group.as_ptr()) })
 }
@@ -111,6 +109,7 @@ pub fn forget_reader_group(context: Handle, group: &CStr) -> Result<(), u32> {
 ///
 /// The service's status code.
 pub fn introduce_reader(context: Handle, reader: &CStr, device: &CStr) -> Result<(), u32> {
+    let (reader, device) = (system_name(reader)?, system_name(device)?);
     // SAFETY: both strings are NUL-terminated.
     code(unsafe { introduce(context, reader.as_ptr(), device.as_ptr()) })
 }
@@ -121,6 +120,7 @@ pub fn introduce_reader(context: Handle, reader: &CStr, device: &CStr) -> Result
 ///
 /// The service's status code.
 pub fn forget_reader(context: Handle, reader: &CStr) -> Result<(), u32> {
+    let reader = system_name(reader)?;
     // SAFETY: `reader` is NUL-terminated.
     code(unsafe { forget(context, reader.as_ptr()) })
 }
@@ -131,6 +131,7 @@ pub fn forget_reader(context: Handle, reader: &CStr) -> Result<(), u32> {
 ///
 /// The service's status code.
 pub fn add_reader_to_group(context: Handle, reader: &CStr, group: &CStr) -> Result<(), u32> {
+    let (reader, group) = (system_name(reader)?, system_name(group)?);
     // SAFETY: both strings are NUL-terminated.
     code(unsafe { add_to_group(context, reader.as_ptr(), group.as_ptr()) })
 }
@@ -141,6 +142,7 @@ pub fn add_reader_to_group(context: Handle, reader: &CStr, group: &CStr) -> Resu
 ///
 /// The service's status code.
 pub fn remove_reader_from_group(context: Handle, reader: &CStr, group: &CStr) -> Result<(), u32> {
+    let (reader, group) = (system_name(reader)?, system_name(group)?);
     // SAFETY: both strings are NUL-terminated.
     code(unsafe { remove_from_group(context, reader.as_ptr(), group.as_ptr()) })
 }
@@ -156,10 +158,12 @@ pub fn locate_cards(
     cards: &[u8],
     states: &mut [ReaderState<'_>],
 ) -> Result<(), u32> {
-    let cards = multi_string(cards)?;
-    let count = length(states.len());
-    // SAFETY: `cards` ends in two NULs and `states` holds `count` structures.
-    code(unsafe { locate(context, cards, states.as_mut_ptr(), count) })
+    let cards = system_list(cards)?;
+    with_states(states, |raw| {
+        let count = length(raw.len());
+        // SAFETY: `cards` ends in two NULs and `raw` holds `count` structures.
+        unsafe { locate(context, cards.as_ptr(), raw.as_mut_ptr(), count) }
+    })
 }
 
 /// `SCardLocateCardsByATR`.
@@ -173,16 +177,10 @@ pub fn locate_cards_by_atr(
     states: &mut [ReaderState<'_>],
 ) -> Result<(), u32> {
     let mask_count = length(masks.len());
-    let count = length(states.len());
-    // SAFETY: both slices are passed with their own lengths; the masks are input only.
-    code(unsafe {
-        locate_by_atr(
-            context,
-            masks.as_ptr(),
-            mask_count,
-            states.as_mut_ptr(),
-            count,
-        )
+    with_states(states, |raw| {
+        let count = length(raw.len());
+        // SAFETY: both slices are passed with their own lengths; the masks are input only.
+        unsafe { locate_by_atr(context, masks.as_ptr(), mask_count, raw.as_mut_ptr(), count) }
     })
 }
 
@@ -239,7 +237,7 @@ pub fn read_cache(
     data: Option<&mut [u8]>,
 ) -> Result<usize, u32> {
     let mut card = Uuid(card);
-    let mut name = name.to_bytes_with_nul().to_vec();
+    let mut name = system_name(name)?;
     let capacity = data.as_ref().map(|data| data.len());
     let (pointer, mut size) = output::<u8>(data);
     // SAFETY: `card` and `name` are live copies; `pointer` is null or points at `size` bytes.
@@ -248,7 +246,7 @@ pub fn read_cache(
             context,
             &raw mut card,
             Dword::from(freshness),
-            name.as_mut_ptr().cast(),
+            name.as_mut_ptr(),
             pointer,
             &raw mut size,
         )
@@ -270,14 +268,14 @@ pub fn write_cache(
     data: &[u8],
 ) -> Result<(), u32> {
     let mut card = Uuid(card);
-    let mut name = name.to_bytes_with_nul().to_vec();
+    let mut name = system_name(name)?;
     // SAFETY: `card` and `name` are live copies and `data` is passed with its own length.
     code(unsafe {
         write(
             context,
             &raw mut card,
             Dword::from(freshness),
-            name.as_mut_ptr().cast(),
+            name.as_mut_ptr(),
             data.as_ptr(),
             length(data.len()),
         )
@@ -294,6 +292,7 @@ pub fn reader_icon(
     reader: &CStr,
     buffer: Option<&mut [u8]>,
 ) -> Result<usize, u32> {
+    let reader = system_name(reader)?;
     let capacity = buffer.as_ref().map(|buffer| buffer.len());
     let (pointer, mut size) = output::<u8>(buffer);
     // SAFETY: `reader` is NUL-terminated; `pointer` is null or points at `size` bytes.
@@ -308,6 +307,7 @@ pub fn reader_icon(
 ///
 /// The service's status code.
 pub fn device_type_id(context: Handle, reader: &CStr) -> Result<u32, u32> {
+    let reader = system_name(reader)?;
     let mut id = 0;
     // SAFETY: `reader` is NUL-terminated and `id` is a live local.
     code(unsafe { device_type(context, reader.as_ptr(), &raw mut id) })?;

@@ -8,6 +8,10 @@
 //! `winscard.h`, `pcsclite.h` and `wintypes.h` of pcsc-lite's development package. The meaning of
 //! the calls is that of the PC/SC Workgroup specification, Part 5 §3.2.5.
 //!
+//! Names are bytes on both systems. On Windows they are UTF-8 and the `W` functions are called; a
+//! name that is not UTF-8 is `SCARD_E_INVALID_PARAMETER`, and an unpaired surrogate from the system
+//! becomes U+FFFD.
+//!
 //! Every function returns the service's status code as an unsigned 32-bit value: zero is success.
 
 #[cfg(not(any(windows, target_os = "linux")))]
@@ -20,6 +24,8 @@ mod system_only;
 #[cfg(windows)]
 #[path = "windows.rs"]
 mod system_only;
+#[cfg(any(windows, test))]
+mod wide;
 
 pub use ffi::{
     AtrMask, Handle, ReaderState, ReceivePci, STATE_ATR_SIZE, Status, begin_transaction, cancel,

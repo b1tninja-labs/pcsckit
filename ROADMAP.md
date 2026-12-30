@@ -34,6 +34,7 @@ with no card connected.
 | [unread] | Reader and group management: declared, never run (needs rights and changes the system) | PC/SC Part 5 §3.2.2.2 | none |
 | [unread] | `set_attribute`: no reader here has a writable attribute | PC/SC Part 5 §3.2.5.2 | none |
 | [open] | Not declared, as `rdpkit` asks for none: the card type database, device instance ids, the selection dialogs, `SCardCancelTransaction` | `winscard.h` | none |
-| [open] | Wide-character (`W`) names on Windows: names cross in the system's ANSI code page | `winscard.h` | none |
+| [ok] | Names on Windows cross through the `W` functions, UTF-8 outside and UTF-16 inside; seen with a cache lookup name | `winscard.h` | winscard::a_name_outside_ascii_crosses_as_utf_16, wide and ffi unit tests |
+| [unread] | A reader, group or card whose name is outside ASCII: none was present to list, watch or connect to | `winscard.h` | need one |
 | [open] | macOS: its header has not been read | none | none |
 | [unread] | CI runs the card tests against the stand-in card: `.github/card-tests.sh` passed in a local Debian 13 container, and failed there on a broken card; the CI job itself has not run | none | the `card` job |

@@ -10,6 +10,9 @@
 //! are the system's own, and `pcsc-lite`'s are not always `WinSCard`'s. See [`ProtocolMask`],
 //! [`Status::state`], [`control_code`] and [`Error::UNSUPPORTED_FEATURE`].
 //!
+//! Names are `CStr`. On Windows they are UTF-8, and a name that is not is
+//! [`Error::INVALID_PARAMETER`].
+//!
 //! ```no_run
 //! use pcsckit::{Card, list_readers};
 //!

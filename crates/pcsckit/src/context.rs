@@ -280,8 +280,8 @@ pub fn wait_for_service(timeout: Option<Duration>) -> Result<(), Error> {
 
 /// The names of the readers the PC/SC service knows, empty when there are none.
 ///
-/// The names are the service's own bytes, so each can be passed back to [`Card::connect`]; use
-/// `CStr::to_string_lossy` to show one.
+/// Each name can be passed back to [`Card::connect`]. On Windows they are UTF-8; on Linux they are
+/// the service's own bytes, so use `CStr::to_string_lossy` to show one.
 ///
 /// # Errors
 ///

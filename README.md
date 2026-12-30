@@ -8,7 +8,9 @@ program relaying another's PC/SC calls needs. The system calls are declared in `
 
 `pcsc-lite` lacks reader and group management, card search, the smart card cache, `SCardState` and the reader property
 calls; there they return `Error::UNSUPPORTED_FEATURE`. Control codes, the raw protocol bit, card states and that error
-code have different numbers on the two systems. On Windows, reader names are in the system's ANSI code page.
+code have different numbers on the two systems. Reader, group, card and cache entry names are `CStr`: on Windows they
+are UTF-8, converted for the `W` functions, and on Linux they are the service's own bytes. What `attribute` returns is
+the driver's bytes on both, so `SCARD_ATTR_DEVICE_FRIENDLY_NAME_W` is UTF-16.
 
 It carries bytes and does not interpret them. [cardkit](https://github.com/b1tninja-labs/cardkit)'s `apdu-exchange`
 implements its `Transmit` trait over this crate behind its `pcsc` feature, which adds chaining and GET RESPONSE.
