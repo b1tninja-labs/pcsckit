@@ -16,6 +16,8 @@ with no card connected.
 | [open] | Card tests against a physical reader and `WinSCard` | none | none |
 | [unread] | Keypad PIN change: the `PIN_MODIFY` bytes are checked only against the field table | PC/SC Part 10 §2.5.3 | pin_pad unit tests; no keypad reader used |
 | [ok] | A reader without the PIN change feature is sent nothing under it | PC/SC Part 10 §2.2 | pin_pad::a_reader_without_the_feature_is_sent_nothing, card::a_reader_without_a_keypad_says_so |
+| [unread] | Keypad properties: `PIN_PROPERTIES` and the property list are parsed as the tables say; no reader has sent either. The tag numbers are `reader.h`'s, the table's tag column not reading row by row | PC/SC Part 10 §2.5.5, §2.6.14 | pin_pad unit tests; no keypad reader used |
+| [unread] | A reader without the property features answers `None`: added to the card test after it was last run | PC/SC Part 10 §2.2 | card::a_reader_without_a_keypad_says_so |
 | [open] | The other Part 10 features | PC/SC Part 10 §2.3 | none |
 | [ok] | A status change reports the card and its ATR, and times out when nothing changes | PC/SC Part 5 §3.2.4.2 | context::a_status_change_reports_the_card_and_then_times_out |
 | [ok] | `cancel` ends a wait another thread is in | PC/SC Part 5 §3.2.4.2 | context::cancel_ends_a_wait_in_another_thread |

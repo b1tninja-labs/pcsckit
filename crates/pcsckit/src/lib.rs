@@ -1,7 +1,7 @@
 //! The system PC/SC service: `WinSCard` on Windows, `pcsc-lite` on Linux.
 //!
 //! List readers, wait for cards, connect to one, send it command APDUs, hold a transaction and
-//! have a reader with a keypad take or change a PIN. [`Card`] is enough to talk to a card; [`Context`] has
+//! have a reader with a keypad take or change a PIN and say what it supports. [`Card`] is enough to talk to a card; [`Context`] has
 //! the calls about readers, and what a program relaying another's PC/SC calls needs. It carries
 //! bytes and does not interpret them. The system calls are in the `pcsckit-sys` crate; nothing
 //! here is `unsafe`.
@@ -39,5 +39,5 @@ pub use card::{Card, Transaction};
 pub use context::{Context, list_readers, wait_for_service};
 pub use error::Error;
 pub use pcsckit_sys::{AtrMask, ReaderState, control_code};
-pub use pin_pad::{PinChange, PinEntry};
+pub use pin_pad::{PinChange, PinEntry, PinProperties, ReaderProperties};
 pub use types::{CardState, Disposition, Pci, ProtocolMask, Protocols, Scope, ShareMode, Status};

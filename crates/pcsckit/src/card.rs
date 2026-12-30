@@ -13,7 +13,7 @@ use pcsckit_sys as sys;
 
 use crate::buffer::read_sized;
 use crate::names::split;
-use crate::pin_pad::{self, PinChange, PinEntry};
+use crate::pin_pad::{self, PinChange, PinEntry, PinProperties, ReaderProperties};
 use crate::{
     CardState, Context, Disposition, Error, Pci, ProtocolMask, Protocols, Scope, ShareMode, Status,
 };
@@ -311,6 +311,40 @@ impl Card {
             &change.encode(command),
             response,
         )
+    }
+
+    /// What the reader's keypad supports: its display, the conditions that can end an entry and
+    /// whether it has a second timeout. `None` when the reader offers no such feature; a reader
+    /// with a keypad is then to be taken as having no display, all three conditions and no second
+    /// timeout (PC/SC Part 10 §2.6.8), so `None` does not say there is no keypad. Nothing is sent
+    /// to the card.
+    ///
+    /// Source: PC/SC Part 10 §2.2 (`GET_FEATURE_REQUEST`), §2.5.5 (`PIN_PROPERTIES`) and §2.6.8
+    /// (`FEATURE_IFD_PIN_PROPERTIES`).
+    ///
+    /// # Errors
+    ///
+    /// The service's or the driver's error, or [`Error::INVALID_VALUE`] when the reader's answer
+    /// is shorter than the structure.
+    pub fn pin_properties(&mut self) -> Result<Option<PinProperties>, Error> {
+        pin_pad::pin_properties(|code, input, output| {
+            sys::control(self.handle, code, input, output)
+        })
+    }
+
+    /// The reader's properties: display, PIN sizes, firmware, USB ids and more. `None` when the
+    /// reader offers no such feature. Nothing is sent to the card.
+    ///
+    /// Source: PC/SC Part 10 §2.2 (`GET_FEATURE_REQUEST`) and §2.6.14
+    /// (`FEATURE_GET_TLV_PROPERTIES`).
+    ///
+    /// # Errors
+    ///
+    /// The service's or the driver's error.
+    pub fn reader_properties(&mut self) -> Result<Option<ReaderProperties>, Error> {
+        pin_pad::reader_properties(|code, input, output| {
+            sys::control(self.handle, code, input, output)
+        })
     }
 
     fn run_feature(

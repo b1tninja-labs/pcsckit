@@ -146,6 +146,9 @@ fn a_reader_without_a_keypad_says_so() {
     );
     let length = held.transmit(&SELECT, &mut response).expect("select");
     assert_eq!(status(&response[..length]), 0x9000);
+    held.end(Disposition::LeaveCard).expect("end");
+    assert_eq!(card.pin_properties(), Ok(None));
+    assert_eq!(card.reader_properties(), Ok(None));
 }
 
 #[test]
