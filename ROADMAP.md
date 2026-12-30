@@ -49,4 +49,4 @@ with no card connected.
 | [unread] | A reader, group or card whose name is outside ASCII: none was present to list, watch or connect to | `winscard.h` | need one |
 | [unread] | macOS: the `PCSC` framework, declarations from the headers of SDK 26.5; no card or reader has been used | the framework's `pcsclite.h` | the `macos` job, ffi unit test |
 | [unread] | Control codes on macOS follow `pcsc-lite`'s `reader.h`; the framework has no such header, so keypad features there are unproven | pcsc-lite `reader.h` | none |
-| [unread] | CI runs the card tests against `fakecard`: the script passed locally; the job has not run | none | the `card` job |
+| [unread] | CI runs the card tests against `fakecard`: the job passed on 2026-12-29; it has not been seen to fail | none | the `card` job |
