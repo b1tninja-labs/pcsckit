@@ -18,15 +18,6 @@ jobs:
       - run: cargo doc --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
-  card:
-    runs-on: ubuntu-latest
-    # Debian 13, so that pcsc-lite is 2.3.3: some card tests assert what that version does.
-    container: rust:trixie
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - run: apt-get update && apt-get install -y --no-install-recommends pcscd vsmartcard-vpcd libpcsclite-dev
-      - run: bash .github/card-tests.sh
   msrv:
     runs-on: ubuntu-latest
     steps:

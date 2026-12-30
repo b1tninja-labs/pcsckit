@@ -124,7 +124,7 @@ fn leaving_the_card_keeps_the_pin_and_dropping_resets_it() {
     );
 }
 
-/// `vsmartcard`'s virtual reader has no keypad: the feature list is asked for and nothing is sent
+/// For a reader with no keypad, such as a virtual one: the feature list is asked for and nothing is sent
 /// to the card.
 #[test]
 #[ignore = "needs a PC/SC service and a card in a reader without a keypad"]

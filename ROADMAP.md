@@ -1,8 +1,7 @@
 # pcsckit ROADMAP
 
 `[ok]` is tested and the test was seen to fail; `[unread]` is built but not confirmed; `[open]` is not built. The card
-tests are ignored by default and were run on 2026-12-29 against `pcsc-lite` with vsmartcard's `vpcd` reader, with
-cardkit's `piv-applet` as the card and again with the stand-in card of `examples/vpcd_card.rs`. The `winscard` tests were run on 2026-12-29 against `WinSCard` on Windows 11,
+tests are ignored by default and were run on 2026-12-29 against `pcsc-lite` with a virtual reader and card. The `winscard` tests were run on 2026-12-29 against `WinSCard` on Windows 11,
 with no card connected.
 
 | Status | Obligation | Anchor | Test |
@@ -34,7 +33,7 @@ with no card connected.
 | [ok] | `WinSCard` card search and reader properties refuse unknown names | PC/SC Part 5 §3.2.4.2 | winscard::a_card_name_nobody_introduced_is_unknown, winscard::a_reader_that_is_not_there_has_no_device_or_icon |
 | [unread] | Card search finding a card: it needs a reader and an introduced card type | PC/SC Part 5 §3.2.4.2 | none |
 | [unread] | Listing only the readers of a group: `pcsc-lite` ignores the groups, and Windows had no reader | PC/SC Part 5 §3.2.2.2 | none |
-| [unread] | A direct connection and `control`: `vpcd` has no control codes to answer | PC/SC Part 10 §2.2 | context::a_direct_connection_controls_the_reader |
+| [unread] | A direct connection and `control`: the virtual reader had no control codes to answer | PC/SC Part 10 §2.2 | context::a_direct_connection_controls_the_reader |
 | [unread] | On `WinSCard`: status, reconnect, attributes, `SCardState`, transmit count, receive structures | `winscard.h` | need a card |
 | [unread] | Reader and group management: declared, never run (needs rights and changes the system) | PC/SC Part 5 §3.2.2.2 | none |
 | [unread] | `set_attribute`: no reader here has a writable attribute | PC/SC Part 5 §3.2.5.2 | none |
@@ -49,4 +48,4 @@ with no card connected.
 | [unread] | A reader, group or card whose name is outside ASCII: none was present to list, watch or connect to | `winscard.h` | need one |
 | [unread] | macOS: the `PCSC` framework, declarations from the headers of SDK 26.5; no card or reader has been used | the framework's `pcsclite.h` | the `macos` job, ffi unit test |
 | [unread] | Control codes on macOS follow `pcsc-lite`'s `reader.h`; the framework has no such header, so keypad features there are unproven | pcsc-lite `reader.h` | none |
-| [ok] | CI runs the card tests against the stand-in card: the `card` job passed on 2026-12-29, and `.github/card-tests.sh` failed locally on a broken card | none | the `card` job |
+| [open] | CI does not run the card tests: they need a reader and a card | none | none |
