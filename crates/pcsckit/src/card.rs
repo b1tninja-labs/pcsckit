@@ -468,6 +468,24 @@ impl Transaction<'_> {
         self.card.change_pin_on_reader(change, command, response)
     }
 
+    /// [`Card::pin_properties`] inside the transaction.
+    ///
+    /// # Errors
+    ///
+    /// As [`Card::pin_properties`].
+    pub fn pin_properties(&mut self) -> Result<Option<PinProperties>, Error> {
+        self.card.pin_properties()
+    }
+
+    /// [`Card::reader_properties`] inside the transaction.
+    ///
+    /// # Errors
+    ///
+    /// As [`Card::reader_properties`].
+    pub fn reader_properties(&mut self) -> Result<Option<ReaderProperties>, Error> {
+        self.card.reader_properties()
+    }
+
     /// Ends the transaction, doing to the card what `disposition` says.
     ///
     /// # Errors

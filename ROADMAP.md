@@ -47,4 +47,4 @@ with no card connected.
 | [ok] | Names on Windows cross through the `W` functions, UTF-8 outside and UTF-16 inside; seen with a cache lookup name | `winscard.h` | winscard::a_name_outside_ascii_crosses_as_utf_16, wide and ffi unit tests |
 | [unread] | A reader, group or card whose name is outside ASCII: none was present to list, watch or connect to | `winscard.h` | need one |
 | [open] | macOS: its header has not been read | none | none |
-| [unread] | CI runs the card tests against the stand-in card: `.github/card-tests.sh` passed in a local Debian 13 container, and failed there on a broken card; the CI job itself has not run | none | the `card` job |
+| [ok] | CI runs the card tests against the stand-in card: the `card` job passed on 2026-12-29, and `.github/card-tests.sh` failed locally on a broken card | none | the `card` job |
