@@ -14,7 +14,9 @@ with no card connected.
 | [ok] | A reader with no keypad answers `None` | PC/SC Part 10 §2.2 | card::a_reader_without_a_keypad_says_so |
 | [unread] | Keypad PIN entry: the `PIN_VERIFY` bytes are checked only against the field table | PC/SC Part 10 §2.5.2 | pin_pad unit tests; no keypad reader used |
 | [open] | Card tests against a physical reader and `WinSCard` | none | none |
-| [open] | PIN change on the keypad and the other Part 10 features | PC/SC Part 10 §2.3 | none |
+| [unread] | Keypad PIN change: the `PIN_MODIFY` bytes are checked only against the field table | PC/SC Part 10 §2.5.3 | pin_pad unit tests; no keypad reader used |
+| [ok] | A reader without the PIN change feature is sent nothing under it | PC/SC Part 10 §2.2 | pin_pad::a_reader_without_the_feature_is_sent_nothing, card::a_reader_without_a_keypad_says_so |
+| [open] | The other Part 10 features | PC/SC Part 10 §2.3 | none |
 | [ok] | A status change reports the card and its ATR, and times out when nothing changes | PC/SC Part 5 §3.2.4.2 | context::a_status_change_reports_the_card_and_then_times_out |
 | [ok] | `cancel` ends a wait another thread is in | PC/SC Part 5 §3.2.4.2 | context::cancel_ends_a_wait_in_another_thread |
 | [ok] | `reconnect` recovers a connection whose card another one reset | PC/SC Part 5 §3.2.5.2 | context::reconnect_recovers_a_connection_another_one_reset |

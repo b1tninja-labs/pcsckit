@@ -2,7 +2,7 @@
 
 The system PC/SC service (`WinSCard` on Windows, `pcsc-lite` on Linux) from Rust, with no third-party code: list
 readers, wait for cards, connect, send command APDUs, hold transactions, read status and attributes, and have a reader
-with a keypad take a PIN. `Card` is enough to talk to a card; `Context` has the calls about readers, including what a
+with a keypad take or change a PIN. `Card` is enough to talk to a card; `Context` has the calls about readers, including what a
 program relaying another's PC/SC calls needs. The system calls are declared in `pcsckit-sys`, the only crate with
 `unsafe`. macOS is not supported: its header has not been read.
 

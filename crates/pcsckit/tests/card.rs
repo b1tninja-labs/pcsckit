@@ -10,7 +10,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use pcsckit::{Card, Disposition, Error, PinEntry, list_readers};
+use pcsckit::{Card, Disposition, Error, PinChange, PinEntry, list_readers};
 
 /// SELECT of the PIV application (SP 800-73-5 Part 2).
 const SELECT: [u8; 17] = [0, 0xA4, 4, 0, 11, 0xA0, 0, 0, 3, 8, 0, 0, 0x10, 0, 1, 0, 0];
@@ -136,6 +136,12 @@ fn a_reader_without_a_keypad_says_so() {
     let entry = PinEntry::ascii(6, 8, 8);
     assert_eq!(
         held.verify_on_reader(&entry, &verify, &mut response),
+        Ok(None)
+    );
+    let mut change = vec![0, 0x24, 0, 0x80, 16];
+    change.resize(21, 0xFF);
+    assert_eq!(
+        held.change_pin_on_reader(&PinChange::ascii(6, 8, 8), &change, &mut response),
         Ok(None)
     );
     let length = held.transmit(&SELECT, &mut response).expect("select");

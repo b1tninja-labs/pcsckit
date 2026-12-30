@@ -13,7 +13,7 @@ use pcsckit_sys as sys;
 
 use crate::buffer::read_sized;
 use crate::names::split;
-use crate::pin_pad::{self, PinEntry};
+use crate::pin_pad::{self, PinChange, PinEntry};
 use crate::{
     CardState, Context, Disposition, Error, Pci, ProtocolMask, Protocols, Scope, ShareMode, Status,
 };
@@ -280,19 +280,48 @@ impl Card {
         command: &[u8],
         response: &mut [u8],
     ) -> Result<Option<usize>, Error> {
-        let mut features = [0; 256];
-        let request = sys::control_code(pin_pad::GET_FEATURE_REQUEST);
-        let written = match sys::control(self.handle, request, &[], &mut features) {
-            Ok(written) => written,
-            Err(status) if pin_pad::unsupported(status) => return Ok(None),
-            Err(status) => return Err(Error(status)),
-        };
-        let Some(code) = pin_pad::feature(&features[..written], pin_pad::VERIFY_PIN_DIRECT) else {
-            return Ok(None);
-        };
-        sys::control(self.handle, code, &entry.encode(command), response)
-            .map(Some)
-            .map_err(Error)
+        self.run_feature(pin_pad::VERIFY_PIN_DIRECT, &entry.encode(command), response)
+    }
+
+    /// Has the reader collect the current and the new PIN on its own keypad, put them into
+    /// `command` (a CHANGE REFERENCE DATA APDU, `INS` 24h, with a placeholder data field) and send
+    /// that to the card. The PINs never reach this computer. A reader takes only `INS` 20h or
+    /// 24h here (CCID 1.1 §6.1.11.7).
+    ///
+    /// Writes the card's response into `response` and returns its length, or `None` when the
+    /// reader offers no such feature; nothing has then been sent to the card. A response of
+    /// `64 00` means the entry timed out, `64 01` that it was cancelled, `64 02` that the two
+    /// entries of the new PIN differ and `6B 80` that a PIN's length was out of range (PC/SC
+    /// Part 10 §2.6.3); those come from the reader, not the card.
+    ///
+    /// Source: PC/SC Part 10 §2.2 (`GET_FEATURE_REQUEST`), §2.5.3 (`PIN_MODIFY`) and §2.6.4
+    /// (`FEATURE_MODIFY_PIN_DIRECT`).
+    ///
+    /// # Errors
+    ///
+    /// The service's or the driver's error.
+    pub fn change_pin_on_reader(
+        &mut self,
+        change: &PinChange,
+        command: &[u8],
+        response: &mut [u8],
+    ) -> Result<Option<usize>, Error> {
+        self.run_feature(
+            pin_pad::MODIFY_PIN_DIRECT,
+            &change.encode(command),
+            response,
+        )
+    }
+
+    fn run_feature(
+        &mut self,
+        tag: u8,
+        input: &[u8],
+        response: &mut [u8],
+    ) -> Result<Option<usize>, Error> {
+        let control =
+            |code, input: &[u8], output: &mut [u8]| sys::control(self.handle, code, input, output);
+        pin_pad::run_feature(control, tag, input, response)
     }
 
     /// Sends one command APDU and writes the card's response, data and status word, into
@@ -389,6 +418,20 @@ impl Transaction<'_> {
         response: &mut [u8],
     ) -> Result<Option<usize>, Error> {
         self.card.verify_on_reader(entry, command, response)
+    }
+
+    /// [`Card::change_pin_on_reader`] inside the transaction.
+    ///
+    /// # Errors
+    ///
+    /// As [`Card::change_pin_on_reader`].
+    pub fn change_pin_on_reader(
+        &mut self,
+        change: &PinChange,
+        command: &[u8],
+        response: &mut [u8],
+    ) -> Result<Option<usize>, Error> {
+        self.card.change_pin_on_reader(change, command, response)
     }
 
     /// Ends the transaction, doing to the card what `disposition` says.
