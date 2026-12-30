@@ -5,6 +5,7 @@ member lives in `crates/<name>/` and inherits both with `workspace = true`. Add 
 directory under `crates/`.
 
 - Library code lives under `src/`; keep `lib.rs` to module declarations and re-exports.
+- `crates/pcsckit/src/bin/pcsckit.rs` is the command-line program, built only with the `cli` feature.
 - Integration tests live in `tests/` and use only the public API. Unit tests sit beside the code in
   `#[cfg(test)]` modules.
 - Lints are configured in the manifest (`[lints]`), not with `#![...]` attributes scattered in files.
