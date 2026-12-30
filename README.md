@@ -24,8 +24,8 @@ The `cli` feature builds a `pcsckit` program, with no third-party code either:
 
     cargo run -p pcsckit --features cli -- readers
 
-It has `readers`, `atr <reader>`, `send <reader> <hex>...` and `watch`. `send` sends exactly the octets given, and leaves
-the card unreset when it disconnects.
+It has `readers`, `atr <reader>`, `send <reader> <hex>...` and `watch`. `send` sends exactly the octets given, in one
+transaction, and leaves the card unreset when it disconnects.
 
 ## Test
 

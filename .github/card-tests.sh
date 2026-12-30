@@ -51,4 +51,9 @@ cli() { cargo run -q -p pcsckit --features cli -- "$@"; }
 cli readers | grep -qF "$PCSCKIT_READER"$'\tcard' || fail
 cli atr "$PCSCKIT_READER" | grep -q '^3B' || fail
 cli send "$PCSCKIT_READER" '00A404000BA000000308000010000100' | grep -q '90 00$' || fail
+
+# A response that cannot be written must not reset the card: the PIN verified before is still verified after.
+cli send "$PCSCKIT_READER" '00A404000BA000000308000010000100' '0020008008313233343536FFFF' | tail -n 1 | grep -qx '90 00' || fail
+if cli send "$PCSCKIT_READER" '00200080' >/dev/full; then fail; fi
+cli send "$PCSCKIT_READER" '00200080' | grep -qx '90 00' || fail
 echo "the command-line program: ok"

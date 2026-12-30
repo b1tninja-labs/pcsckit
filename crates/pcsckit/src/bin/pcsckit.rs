@@ -125,6 +125,21 @@ fn present(context: &Context) -> Result<HashMap<String, bool>, Error> {
         .collect())
 }
 
+/// Sends `commands` in one transaction, so that no other program's come between them, and prints each response.
+fn exchange(
+    card: &mut Card,
+    commands: &[Vec<u8>],
+    out: &mut impl Write,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut transaction = card.transaction()?;
+    let mut response = vec![0; RESPONSE];
+    for command in commands {
+        let length = transaction.transmit(command, &mut response)?;
+        writeln!(out, "{}", hex(&response[..length]))?;
+    }
+    Ok(())
+}
+
 fn run(command: &Command, out: &mut impl Write) -> Result<(), Box<dyn std::error::Error>> {
     let context = Context::establish(Scope::User)?;
     match command {
@@ -143,17 +158,8 @@ fn run(command: &Command, out: &mut impl Write) -> Result<(), Box<dyn std::error
         }
         Command::Send(name, commands) => {
             let mut card = Card::connect(name)?;
-            let mut response = vec![0; RESPONSE];
-            let mut outcome = Ok(());
-            for command in commands {
-                match card.transmit(command, &mut response) {
-                    Ok(length) => writeln!(out, "{}", hex(&response[..length]))?,
-                    Err(error) => {
-                        outcome = Err(error);
-                        break;
-                    }
-                }
-            }
+            // Nothing returns between here and the disconnect: dropping the card would reset it.
+            let outcome = exchange(&mut card, commands, out);
             // Leave the card as it is: resetting it would disturb whoever else is using it.
             card.disconnect(Disposition::LeaveCard)?;
             outcome?;
