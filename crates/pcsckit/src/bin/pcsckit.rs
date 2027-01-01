@@ -140,7 +140,54 @@ fn exchange(
     Ok(())
 }
 
+/// The Answer-to-Reset to print. A card that does not answer is in the reader and has none.
+fn answer(card: bool, atr: &[u8]) -> Result<&[u8], &'static str> {
+    match (card, atr.is_empty()) {
+        (false, _) => Err("no card in that reader"),
+        (true, true) => Err("the card in that reader does not answer"),
+        (true, false) => Ok(atr),
+    }
+}
+
+/// Reports what changes, each second, until interrupted or until the service fails other than by stopping.
+fn watch(out: &mut impl Write) -> Result<(), Box<dyn std::error::Error>> {
+    let mut context = None;
+    let mut before = HashMap::new();
+    loop {
+        // Looking again each second also notices readers that were plugged in or taken out.
+        let looked = match context.take() {
+            Some(established) => Ok(established),
+            None => Context::establish(Scope::User),
+        }
+        .and_then(|established| present(context.insert(established)));
+        let now = match looked {
+            Ok(now) => Some(now),
+            // A reader left between being listed and being asked about.
+            Err(Error::UNKNOWN_READER) => None,
+            // The service stopped, as the Windows one can when its last reader is taken out. Its readers are gone, and
+            // a new context finds them when it is back.
+            Err(Error::NO_SERVICE | Error::SERVICE_STOPPED) => {
+                context = None;
+                Some(HashMap::new())
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if let Some(now) = now {
+            for line in changes(&before, &now) {
+                writeln!(out, "{line}")?;
+            }
+            out.flush()?;
+            before = now;
+        }
+        thread::sleep(Duration::from_secs(1));
+    }
+}
+
 fn run(command: &Command, out: &mut impl Write) -> Result<(), Box<dyn std::error::Error>> {
+    // `watch` outlasts the service, so it has contexts of its own.
+    if *command == Command::Watch {
+        return watch(out);
+    }
     let context = Context::establish(Scope::User)?;
     match command {
         Command::Readers => {
@@ -151,10 +198,8 @@ fn run(command: &Command, out: &mut impl Write) -> Result<(), Box<dyn std::error
         Command::Atr(name) => {
             let names = [name.clone()];
             let states = states(&context, &names)?;
-            if !has_card(&states[0]) {
-                return Err("no card in that reader".into());
-            }
-            writeln!(out, "{}", hex(states[0].atr()))?;
+            let atr = answer(has_card(&states[0]), states[0].atr())?;
+            writeln!(out, "{}", hex(atr))?;
         }
         Command::Send(name, commands) => {
             let mut card = Card::connect(name)?;
@@ -164,25 +209,7 @@ fn run(command: &Command, out: &mut impl Write) -> Result<(), Box<dyn std::error
             card.disconnect(Disposition::LeaveCard)?;
             outcome?;
         }
-        Command::Watch => {
-            let mut before = HashMap::new();
-            loop {
-                // Looking again each second also notices readers that were plugged in or taken out.
-                match present(&context) {
-                    Ok(now) => {
-                        for line in changes(&before, &now) {
-                            writeln!(out, "{line}")?;
-                        }
-                        out.flush()?;
-                        before = now;
-                    }
-                    // A reader left between being listed and being asked about.
-                    Err(Error::UNKNOWN_READER) => {}
-                    Err(error) => return Err(error.into()),
-                }
-                thread::sleep(Duration::from_secs(1));
-            }
-        }
+        Command::Watch => unreachable!("handled above"),
     }
     Ok(())
 }
@@ -243,6 +270,13 @@ mod tests {
     #[test]
     fn octets_are_written_in_pairs() {
         assert_eq!(hex(&[0x90, 0x00, 0x0A]), "90 00 0A");
+    }
+
+    #[test]
+    fn a_card_that_does_not_answer_is_not_a_blank_line() {
+        assert_eq!(answer(true, &[0x3B]), Ok(&[0x3B][..]));
+        assert!(answer(true, &[]).is_err());
+        assert!(answer(false, &[]).is_err());
     }
 
     #[test]
